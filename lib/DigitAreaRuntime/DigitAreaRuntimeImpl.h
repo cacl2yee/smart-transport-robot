@@ -536,15 +536,18 @@ bool alignExpectedDigit(uint8_t expectedDigit, RecordedPutPose &pose)
 
 bool locateDigit2Pose(RecordedPutPose &digit2Pose)
 {
-    // 数字2开始识别前，M6先伸出一小段距离，再将M7降到数字扫描高度。
+    // 整车可能已在行驶中降好M7；独立测试仍在这里下降到数字扫描高度。
     Serial.print("DIGIT 2 SEARCH: extend ID6 first, target(0.1mm)=");
     Serial.println(Config::PUT_HORIZONTAL_INITIAL_POSITION);
     moveHorizontal(Config::PUT_HORIZONTAL_INITIAL_POSITION);
     delay(phaseDelayMs(Config::PUT_DIGIT2_M6_PRE_EXTEND_WAIT_MS));
     Serial.println("DIGIT 2 SEARCH: ID6 10mm pre-extension complete");
-    moveVertical(Config::PUT_LOWEST_POSITION,
-                 Config::M7_DIGIT_SCAN_VELOCITY,
-                 Config::M7_DIGIT_SCAN_ACCELERATION);
+    if (fabsf(verticalCommandPosition - Config::PUT_LOWEST_POSITION) > 0.5f)
+    {
+        moveVertical(Config::PUT_LOWEST_POSITION,
+                     Config::M7_DIGIT_SCAN_VELOCITY,
+                     Config::M7_DIGIT_SCAN_ACCELERATION);
+    }
 
     if (!alignExpectedDigit(2, digit2Pose))
     {

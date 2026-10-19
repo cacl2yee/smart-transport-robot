@@ -4,10 +4,23 @@
 |---|---|---|
 | `include/RobotConfig.h` | 公共串口、显示屏、启动键 | bit/s、ms |
 | `include/MotionConfig.h` | 平移、旋转、IMU和航向PID | rpm、s、rad |
-| `include/ArmConfig.h` | M5/M6工作零位、码垛高度 | 0.1 degree、0.1 mm |
+| `include/ArmConfig.h` | M5/M6工作零位、第二轮暂存识别及放置位置 | 0.1 degree、0.1 mm |
 | `include/GripperConfig.h` | 夹爪与ID5储料盘公共约束 | ID、degree、ms |
 | `include/VisionConfig.h` | 相机启用项和协议常量 | byte、px、ms |
 | `include/RouteConfig.h` | 启停区、工作区路线和停留 | mm、rad、ms |
+
+## 第二轮暂存区M7独立参数
+
+在`include/ArmConfig.h`中分别调整以下两个值，单位均为0.1mm，表示从高位软件零点向下移动的深度，数值越大下降越深：
+
+| 参数 | 当前值 | 作用 |
+|---|---|---|
+| `TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM` | 1100（110mm） | 途中预下降及到站后仅2号环底层物料圆心识别 |
+| `TEMPORARY_SECOND_PLACE_POSITION_TENTH_MM` | 750（75mm） | 三件第二层物料的放置、松爪深度 |
+
+识别和放置位置不再共用码垛高度补偿，也不会由另一个位置推导。修改放置参数不会改变识别和途中预下降；修改识别参数不会改变放置深度。本次单点识别修改保留现场已有的110mm/75mm设置。
+
+第二轮暂存固定识别2号环物料圆心，然后将新旧2号环的平面偏移应用到第一轮的三个坐标，完成三件码垛。2号环是识别锚点，三件物料的实际放置顺序仍由二维码任务决定。
 
 调整原则：
 

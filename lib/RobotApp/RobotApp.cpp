@@ -468,6 +468,38 @@ void resetArmToWorkZero(RoutePointId areaPoint)
     armBaseStowed = false;
 }
 
+void prepareM7ForNextWorkArea(RoutePointId leavingPoint)
+{
+    if (!ENABLE_VISION_PICKUP || !armHardwareReady)
+    {
+        return;
+    }
+
+    if (leavingPoint == POINT_TEMPORARY)
+    {
+        // 只有第一批暂存后经拐点去第二批原料；第二批暂存后是最终返程。
+        if (routeIndex + 1 < ROUTE_COUNT &&
+            ROUTE[routeIndex + 1].point == POINT_TEMP_RAW_CORNER)
+        {
+            arm.beginRawAreaTravel();
+        }
+        return;
+    }
+    if (leavingPoint != POINT_RAW && leavingPoint != POINT_COARSE)
+    {
+        return;
+    }
+
+    // 原料 -> 粗加工，以及粗加工 -> 暂存（含途中拐点）都提前准备M7。
+    // 第二批暂存区只识别第一层2号环物料，使用独立识别深度。
+    const bool secondTemporaryArrival =
+        leavingPoint == POINT_COARSE && workAreaVisitCount[2] == 1;
+    arm.beginDigitAreaTravel(
+        secondTemporaryArrival,
+        secondTemporaryArrival
+            ? ArmConfig::TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM : -1.0f);
+}
+
 void beginWorkAreaTaskAfterArrival(RoutePointId point);
 
 bool prepareWorkAreaHardwareOnArrival(RoutePointId point)
@@ -567,9 +599,16 @@ void moveArmToWorkArea(RoutePointId point)
         point == POINT_RAW && workAreaVisitCount[areaIndex] == 0;
     if (firstRawArrival)
     {
-        // 只有首次原料区需要从启停区135度收起位转到M5工作零位。
-        Serial.println("ARM WORK ZERO: first raw arrival, release stowed pose");
-        arm.setStowed(false);
+        if (arm.rawPickupTravelReady())
+        {
+            // 途中已先回M5工作零位再降好M7，不能调用收纳接口把M7重新抬高。
+            Serial.println("ARM WORK ZERO: keep raw travel recognition height");
+        }
+        else
+        {
+            Serial.println("ARM WORK ZERO: first raw arrival, release stowed pose");
+            arm.setStowed(false);
+        }
         armBaseStowed = false;
     }
     else
@@ -687,8 +726,8 @@ void beginWorkAreaTaskAfterArrival(RoutePointId point)
 
 void beginStraightDepartureToNextPoint()
 {
-    // 仅在二维码任务码确认后、真正离开首轮地图中心前启动M5复位。
-    // 该接口只发送M5异步运动命令，不上电、不初始化M6/M7，也不等待。
+    // 二维码任务码确认后、离开首轮地图中心去原料区时先回M5工作零位。
+    // M7下降排在M5完成后，避免在135度收纳位下降；扫码路段仍保持原姿态。
     const bool leavingFirstCenterForRaw =
         taskCodeReady && routeIndex + 1 < ROUTE_COUNT &&
         ROUTE[routeIndex].point == POINT_CENTER &&
@@ -698,6 +737,10 @@ void beginStraightDepartureToNextPoint()
     {
         Serial.println("CENTER DEPARTURE: start M5-only reset");
         arm.beginBaseResetOnly();
+        if (ENABLE_VISION_PICKUP)
+        {
+            arm.beginRawAreaTravel();
+        }
     }
 
     const CAR_GOAL_POINT &nextTarget = routeTargetAt(routeIndex + 1);
@@ -1190,8 +1233,11 @@ void RobotApp_Loop()
                                  plan.targetDigits,
                                  false,
                                  batch == 1,
-                                 batch == 1 ? ArmConfig::TEMPORARY_STACK_HEIGHT : 0.0f,
-                                 batch == 1 ? plan.colors : nullptr))
+                                 batch == 1
+                                     ? ArmConfig::TEMPORARY_SECOND_PLACE_POSITION_TENTH_MM : -1.0f,
+                                 batch == 1 ? plan.colors : nullptr,
+                                 batch == 1
+                                     ? ArmConfig::TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM : -1.0f))
         {
             stateTime = millis();
             moveState = POINT_WAIT;
@@ -1276,6 +1322,8 @@ void RobotApp_Loop()
                     {
                         storageController.moveToInitialAvoidance();
                     }
+                    // 必须在ID5出口复位之后排队，避免覆盖途中视觉避让命令。
+                    prepareM7ForNextWorkArea(ROUTE[routeIndex].point);
                 }
 
                 const bool initialQrScanDeparture =

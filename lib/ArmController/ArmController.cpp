@@ -10,6 +10,13 @@ void ArmController::beginAreaReset(bool rawArea) { FinalTask_BeginAreaArmReset(r
 bool ArmController::beginBaseResetOnly() { return FinalTask_BeginBaseResetOnly(); }
 void ArmController::service() { FinalTask_ServiceArmReset(); }
 bool ArmController::resetComplete() const { return FinalTask_ArmResetComplete(); }
+void ArmController::beginRawAreaTravel() { FinalTask_BeginRawAreaTravel(); }
+bool ArmController::rawPickupTravelReady() const { return FinalTask_RawPickupTravelReady(); }
+void ArmController::beginDigitAreaTravel(bool reuseCoordinates,
+                                         float scanPosition)
+{
+    FinalTask_BeginDigitAreaTravel(reuseCoordinates, scanPosition);
+}
 bool ArmController::prepareDigitAreaOnArrival() { return FinalTask_PrepareDigitAreaOnArrival(); }
 
 bool ArmController::pickRawBatch(const uint8_t colors[3],
@@ -23,10 +30,11 @@ bool ArmController::processDigitArea(const uint8_t sourceSlots[3],
                                      const uint8_t targetDigits[3],
                                      bool pickBack,
                                      bool reuseCoordinates,
-                                     float depthReduction,
-                                     const uint8_t targetColors[3])
+                                     float placePosition,
+                                     const uint8_t targetColors[3],
+                                     float scanPosition)
 {
     return FinalTask_ProcessDigitArea(sourceSlots, targetDigits, pickBack,
-                                      reuseCoordinates, depthReduction,
-                                      targetColors);
+                                      reuseCoordinates, placePosition,
+                                      targetColors, scanPosition);
 }

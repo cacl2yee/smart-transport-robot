@@ -682,7 +682,7 @@ bool initializePickupHardware()
 // 整车正式流程已经在启停区完成公共机械臂初始化，进入原料区时只绑定
 // RawPickupRuntime自己的通信和软件状态。这里禁止重复使能、重新定义M6/M7
 // 硬件零点或转动ID5储料盘，否则会破坏行驶期间一直保持的坐标基准。
-bool preparePickupHardwareForFinalTask()
+bool preparePickupHardwareForFinalTask(bool initializeCamera = true)
 {
     Serial.println("RAW PREPARE: bind controllers without hardware re-zero");
 
@@ -722,7 +722,10 @@ bool preparePickupHardwareForFinalTask()
     storageServo.setSpeed(Config::STORAGE_SERVO_SPEED);
     gripper.setMaxPower(Config::GRIPPER_MAX_POWER_MW);
 
-    camera.initialize();
+    if (initializeCamera)
+    {
+        camera.initialize();
+    }
     Serial.println("RAW PREPARE: complete; keep current ID5 angle and hardware zeros");
     return true;
 }
@@ -833,10 +836,13 @@ const char *colorName(uint8_t color)
 
 bool pickRecognizedMaterial(uint8_t expectedColor,
                             uint8_t storageSlotNumber,
-                            bool keepPreparedGripperAngle = false)
+                            bool keepPreparedGripperAngle = false,
+                            bool keepPreparedReferenceHeight = false)
 {
     setTimeCoefficient(Config::PICKUP_TIME_COEFFICIENT);
     const bool usePickupReference = pickupReferenceValid;
+    const bool useTravelReferenceHeight = keepPreparedReferenceHeight &&
+        fabsf(verticalCommandPosition - Config::PICK_REFERENCE_POSITION) <= 0.5f;
     const uint32_t pickupPhaseStartedAt = millis();
     uint8_t state = 0x00;
     uint32_t detectedAt = 0;
@@ -879,26 +885,34 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 baseAxis.moveTo(pickupReferenceBaseAngle);
                 moveHorizontal(pickupReferenceHorizontalPosition);
             }
-            else
+            else if (!useTravelReferenceHeight)
             {
                 Serial.println("FIRST MATERIAL: lower to half height before initial M6 position");
             }
-            const float halfPickPosition = Config::PICK_REFERENCE_POSITION;
-            Serial.println("ZERO HEIGHT: no vision correction");
-            Serial.print("ZERO HEIGHT: lower directly to half pickup depth=");
-            Serial.println(halfPickPosition);
-            moveVertical(halfPickPosition,
-                         Config::M7_REFERENCE_VELOCITY,
-                         Config::M7_REFERENCE_ACCELERATION);
-            if (!waitVerticalArrival())
+            if (useTravelReferenceHeight)
             {
-                return false;
+                Serial.println("RAW ARRIVAL: keep travel recognition height for first material");
+            }
+            else
+            {
+                const float halfPickPosition = Config::PICK_REFERENCE_POSITION;
+                Serial.println("ZERO HEIGHT: no vision correction");
+                Serial.print("ZERO HEIGHT: lower directly to half pickup depth=");
+                Serial.println(halfPickPosition);
+                moveVertical(halfPickPosition,
+                             Config::M7_REFERENCE_VELOCITY,
+                             Config::M7_REFERENCE_ACCELERATION);
+                if (!waitVerticalArrival())
+                {
+                    return false;
+                }
             }
             if (!usePickupReference)
             {
                 moveHorizontal(Config::HORIZONTAL_INITIAL_POSITION);
             }
             camera.discard();
+            // 途中只预降到识别高度，所有物料都先识别，再下降至夹取深度。
             state = 0x18;
             break;
         }
@@ -1065,6 +1079,10 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 break;
             }
 
+            if (detectedAt == 0)
+            {
+                detectedAt = millis();
+            }
             referenceLastFrameAt = millis();
 
             const float scale = updateVisionScale(
@@ -1187,15 +1205,18 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
             {
                 break;
             }
-            Serial.print("HALF HEIGHT: required color arrived: ");
+            Serial.print("PICKUP: required color arrived: ");
             Serial.println(colorName(expectedColor));
-            Serial.println("TARGET READY: lower to final pickup depth and grip");
-            moveVertical(Config::VERTICAL_PICK_POSITION,
-                         Config::M7_PICK_VELOCITY,
-                         Config::M7_PICK_ACCELERATION);
-            if (!waitVerticalArrival())
+            if (fabsf(verticalCommandPosition - Config::VERTICAL_PICK_POSITION) > 0.5f)
             {
-                return false;
+                Serial.println("TARGET READY: lower to final pickup depth and grip");
+                moveVertical(Config::VERTICAL_PICK_POSITION,
+                             Config::M7_PICK_VELOCITY,
+                             Config::M7_PICK_ACCELERATION);
+                if (!waitVerticalArrival())
+                {
+                    return false;
+                }
             }
             closeGripperAndWait();
             Serial.print("DETECTION TO GRIP(ms)=");

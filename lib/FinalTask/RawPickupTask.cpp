@@ -12,10 +12,63 @@ namespace
 {
 bool rawAreaResetActive = false;
 uint32_t rawAreaResetReadyAt = 0;
+
+enum class RawPickupTravelState : uint8_t
+{
+    None,
+    Lowering,
+    Ready,
+    Failed
+};
+RawPickupTravelState rawPickupTravelState = RawPickupTravelState::None;
+uint32_t rawPickupTravelReadyAt = 0;
+}
+
+void FinalTask_BeginRawPickupTravel()
+{
+    setTimeCoefficient(Config::PICKUP_TIME_COEFFICIENT);
+    // 相机留到原料区初始化，避免行驶中等待相机复位；不改变储料盘角度。
+    if (!preparePickupHardwareForFinalTask(false))
+    {
+        rawPickupTravelState = RawPickupTravelState::Failed;
+        Serial.println("RAW TRAVEL ERROR: controller preparation failed");
+        return;
+    }
+    Serial.print("RAW TRAVEL: lower M7 while chassis travels, target(0.1mm)=");
+    Serial.println(Config::PICK_REFERENCE_POSITION);
+    startVerticalMove(Config::PICK_REFERENCE_POSITION,
+                      Config::M7_REFERENCE_VELOCITY,
+                      Config::M7_REFERENCE_ACCELERATION);
+    // 把原有运动、到位查询超时和稳定余量放到行驶中计时，不阻塞底盘。
+    rawPickupTravelReadyAt = millis() +
+        phaseDelayMs(Config::VERTICAL_SETTLE_MS + Config::PICK_HEIGHT_STABLE_MS) +
+        Config::VERTICAL_ARRIVAL_TIMEOUT_MS;
+    rawPickupTravelState = RawPickupTravelState::Lowering;
+}
+
+void FinalTask_ServiceRawPickupTravel()
+{
+    if (rawPickupTravelState == RawPickupTravelState::Lowering &&
+        static_cast<int32_t>(millis() - rawPickupTravelReadyAt) >= 0)
+    {
+        rawPickupTravelState = RawPickupTravelState::Ready;
+        Serial.println("RAW TRAVEL: M7 recognition height ready");
+    }
+}
+
+bool FinalTask_RawPickupTravelComplete()
+{
+    return rawPickupTravelState != RawPickupTravelState::Lowering;
+}
+
+bool FinalTask_RawPickupTravelReady()
+{
+    return rawPickupTravelState == RawPickupTravelState::Ready;
 }
 
 void FinalTask_BeginRawAreaArmReset()
 {
+    rawPickupTravelState = RawPickupTravelState::None;
     setTimeCoefficient(Config::PLACE_RETURN_TIME_COEFFICIENT);
     camera.stop();
     Serial.println("RAW EXIT: start M5/M6/M7 reset while chassis departs");
@@ -71,11 +124,24 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
     }
 
     Serial.println("=== FINAL TASK: RAW PICKUP START ===");
-    if (!preparePickupHardwareForFinalTask())
+    const bool keepTravelReferenceHeight = FinalTask_RawPickupTravelReady();
+    if (rawPickupTravelState == RawPickupTravelState::Failed)
+    {
+        rawPickupTravelState = RawPickupTravelState::None;
+        return false;
+    }
+    if (keepTravelReferenceHeight)
+    {
+        // 途中已绑定原料控制对象且M7已下降；不可再次把软件高度同步成高位。
+        camera.initialize();
+    }
+    else if (!preparePickupHardwareForFinalTask())
     {
         Serial.println("FINAL RAW ERROR: controller preparation failed");
         return false;
     }
+    // 仅本批首件承接途中高度；后续单件和故障重试沿用原抓取准备。
+    rawPickupTravelState = RawPickupTravelState::None;
 
     if (secondRoundArrival)
     {
@@ -109,7 +175,8 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
         Serial.print('/');
         Serial.println(slot);
         const bool keepArrivalGripperAngle = secondRoundArrival && i == 0;
-        if (!pickRecognizedMaterial(color, slot, keepArrivalGripperAngle))
+        if (!pickRecognizedMaterial(color, slot, keepArrivalGripperAngle,
+                                    keepTravelReferenceHeight && i == 0))
         {
             passed = false;
             break;

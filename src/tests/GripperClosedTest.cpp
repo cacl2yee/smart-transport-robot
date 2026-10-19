@@ -8,8 +8,8 @@ constexpr uint8_t SERVO_RX_PIN = PC7;
 constexpr uint8_t SERVO_TX_PIN = PC6;
 constexpr uint32_t SERVO_BAUDRATE = 115200;
 
-// 项目现有实机参数：ID4 夹爪闭合角度，单位 degree。
-constexpr float GRIPPER_CLOSED_ANGLE_DEG = 48.0f;
+// ID4 夹爪舵机保持在初始化张开位置 -30°，单位 degree。
+constexpr float GRIPPER_HOLD_ANGLE_DEG = -30.0f;
 constexpr uint16_t GRIPPER_MOVE_TIME_MS = 300;
 constexpr uint16_t GRIPPER_POWER_MW = 400;
 constexpr uint32_t COMMAND_REFRESH_MS = 1000;
@@ -19,13 +19,13 @@ FSUS_Protocol servoProtocol(&servoSerial, SERVO_BAUDRATE);
 FSUS_Servo gripperServo(GRIPPER_SERVO_ID, &servoProtocol);
 uint32_t lastCommandAt = 0;
 
-void commandGripperClosed()
+void commandGripperHold()
 {
-    gripperServo.setAngle(GRIPPER_CLOSED_ANGLE_DEG,
+    gripperServo.setAngle(GRIPPER_HOLD_ANGLE_DEG,
                           GRIPPER_MOVE_TIME_MS,
                           GRIPPER_POWER_MW);
     lastCommandAt = millis();
-    Serial.println("ID4 gripper: CLOSE command sent");
+    Serial.println("ID4 gripper: HOLD -30 deg command sent");
 }
 } // namespace
 
@@ -43,15 +43,15 @@ void setup()
         return;
     }
 
-    Serial.println("ID4 gripper closed-angle test ready");
-    commandGripperClosed();
+    Serial.println("ID4 gripper initial-position hold test ready");
+    commandGripperHold();
 }
 
 void loop()
 {
     if (gripperServo.isOnline && millis() - lastCommandAt >= COMMAND_REFRESH_MS)
     {
-        commandGripperClosed();
+        commandGripperHold();
     }
     delay(1);
 }

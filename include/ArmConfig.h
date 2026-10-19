@@ -27,10 +27,12 @@ constexpr float WORK_M6_LENGTHS[2][3] = {
     {80.0f, 120.0f, 50.0f},
     {80.0f, 180.0f, 160.0f}};
 
-// [实机必调]
-// 作用：第二批暂存区码垛时减少M7下降深度；单位：0.1 mm。
-// 增大：第二层放置位置更高；风险：过大可能悬空跌落；已验证值：700。
-constexpr float TEMPORARY_STACK_HEIGHT = 550.0f;
+// [实机必调] 第二批暂存区的两个独立M7位置，单位：0.1 mm。
+// 均为相对高位软件零点的下降深度；增大表示下降更深，不是离地高度。
+// 识别位置：只观察第一层2号环物料圆心，途中预下降和到站对准共用此值。
+constexpr float TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM = 1100.0f; // 110 mm
+// 放置位置：第二层物料释放深度，只影响放置，不改变识别或途中预下降。
+constexpr float TEMPORARY_SECOND_PLACE_POSITION_TENTH_MM = 750.0f; // 75 mm
 
 // 原料区放入储料盘与粗加工区回存物料共用的唯一参数源。
 // 修改这里会同时影响两条入盘路径，禁止在各运行时中再复制独立数值。

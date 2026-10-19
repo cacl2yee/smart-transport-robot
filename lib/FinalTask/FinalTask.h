@@ -9,9 +9,21 @@ bool FinalTask_InitArm();
 // 将储料盘舵机复位到初始避让角（当前为-91度）。可在完整机械臂初始化前调用。
 bool FinalTask_ResetStorageTray();
 
-// 到达粗加工区或暂存区时初始化数字区通信，并异步命令ID5转到视觉避让角。
-// 后续数字识别只等待剩余停稳时间，不重复发送舵机命令。
+// 离区复位和ID5出口复位发出后调用；Service在复位和M5预定位完成后
+// 异步降低M7，与底盘行驶并行。ID5途中保持出口复位角，到站才转出。
+// 第二批暂存区固定按2号环预转M5，使用独立识别位置。
+// scanPosition单位为0.1mm下降深度，负值使用普通识别位置；不阻塞等待运动完成。
+void FinalTask_BeginDigitAreaTravel(bool reuseTemporaryCoordinates = false,
+                                   float scanPosition = -1.0f);
+
+// 到达粗加工区/暂存区时承接途中识别姿态，并在保持M7高度时转出ID5。
+// 没有途中准备时保留原初始化；识别前仅等待ID5剩余停稳时间。
 bool FinalTask_PrepareDigitAreaOnArrival();
+
+// 首次扫码完成后去原料区、第一批暂存后返回原料区时排队。
+// Service等待M5/M6/M7复位后异步降到原料识别高度，ID5保持出口复位角。
+void FinalTask_BeginRawAreaTravel();
+bool FinalTask_RawPickupTravelReady();
 
 // 启停区准备动作：选区后先闭合夹爪，M5随后旋转；启动键按下后再松开。
 void FinalTask_CloseGripperForStart();
@@ -47,15 +59,18 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
                             bool secondRoundArrival = false);
 
 // sourceSlots指定取料储料盘，targetDigits指定对应的目标数字位置。
-// pickBack=true时再夹回原储料盘；reuseTemporaryCoordinates=true时跳过识别，
-// 复用第一次暂存区保存的数字坐标。placeDepthReduction单位为0.1mm。
-// 第二次暂存区在第一轮坐标附近只根据相机圆心偏差校准，不过滤颜色。
+// pickBack=true时再夹回原储料盘；reuseTemporaryCoordinates=true时只识别
+// 2号环物料圆心，用新旧2号环的平面偏移耦合第一次暂存的三个坐标。
+// placePosition与scanPosition分别指定
+// 放置和颜色识别时的M7下降深度，单位0.1mm，互不推导；负值使用普通位置。
+// 第二次暂存区仅校准2号环圆心，不过滤颜色；三件物料沿用原任务放置顺序。
 // targetColors保留用于接口兼容，不影响圆心校准。
 bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
                                 const uint8_t targetDigits[3],
                                 bool pickBack,
                                 bool reuseTemporaryCoordinates = false,
-                                float placeDepthReduction = 0.0f,
-                                const uint8_t targetColors[3] = nullptr);
+                                float placePosition = -1.0f,
+                                const uint8_t targetColors[3] = nullptr,
+                                float scanPosition = -1.0f);
 
 #endif

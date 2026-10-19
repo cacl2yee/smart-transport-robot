@@ -10,6 +10,9 @@
 void FinalTask_BeginRawAreaArmReset();
 void FinalTask_ServiceRawAreaArmReset();
 bool FinalTask_RawAreaArmResetComplete();
+void FinalTask_BeginRawPickupTravel();
+void FinalTask_ServiceRawPickupTravel();
+bool FinalTask_RawPickupTravelComplete();
 
 namespace
 {
@@ -24,6 +27,8 @@ AreaResetBackend areaResetBackend = AreaResetBackend::None;
 bool digitAreaResetActive = false;
 uint32_t digitAreaResetReadyAt = 0;
 bool baseOnlyResetActive = false;
+bool rawAreaTravelPending = false;
+bool rawAreaTravelActive = false;
 }
 #undef PUTTEST_SETUP_NAME
 #undef PUTTEST_LOOP_NAME
@@ -42,6 +47,7 @@ constexpr uint32_t VISION_STORAGE_TRAY_SETTLE_MS = 0; // 储料盘转到视觉�
 constexpr float TEMP_COLOR_CENTER_TOLERANCE_PX = 3.0f; // [实机必调] 第二次暂存区颜色圆心误差
 constexpr uint8_t TEMP_COLOR_STABLE_FRAME_COUNT = 4; // 连续居中帧数
 constexpr uint32_t TEMP_COLOR_ALIGN_TIMEOUT_MS = 15000; // 单个颜色校准超时
+constexpr uint8_t TEMPORARY_COUPLING_DIGIT = 2; // 第二轮暂存区只识别中间环物料圆心
 bool finalArmInitialized = false;
 RecordedPutPose firstCoarsePoses[4];
 bool firstCoarsePosesValid = false;
@@ -50,6 +56,21 @@ bool firstTemporaryPosesValid = false;
 bool digitAreaPreparedOnArrival = false;
 bool storageTrayAtVisionAngle = false;
 uint32_t storageTrayVisionReadyAt = 0;
+
+enum class DigitAreaTravelState : uint8_t
+{
+    None,
+    WaitingForReset,
+    WaitingForBase,
+    Lowering,
+    Ready,
+    Failed
+};
+
+DigitAreaTravelState digitAreaTravelState = DigitAreaTravelState::None;
+float travelScanPosition = Config::PUT_LOWEST_POSITION;
+bool travelReuseTemporaryCoordinates = false;
+uint32_t travelScanReadyAt = 0;
 
 struct TemporaryColorFrame
 {
@@ -189,7 +210,7 @@ bool coupleSecondRoundPoses(const RecordedPutPose firstRound[4],
         }
     }
 
-    Serial.print("SECOND COARSE COUPLING: offset X/Y(0.1mm)=");
+    Serial.print("SECOND ROUND COUPLING: offset X/Y(0.1mm)=");
     Serial.print(offsetX);
     Serial.print('/');
     Serial.println(offsetY);
@@ -285,15 +306,21 @@ void setCameraFillLight(bool enabled)
     }
 }
 
-void commandStorageTrayToVisionAngle()
+void commandStorageTrayToVisionAngle(bool keepTravelScanPose = false)
 {
-    // 粗加工区/暂存区切换视觉避让角前，也必须先高位收回M6。
-    prepareArmForSafeRotation();
+    // 到站承接途中姿态时，M6已收回，保持M7识别高度直接转出ID5。
+    // 区域内其他储料盘旋转仍按原流程先高位收回M6。
+    if (!keepTravelScanPose)
+    {
+        prepareArmForSafeRotation();
+    }
     Serial.print("VISION STORAGE TRAY: angle(deg)=");
     Serial.println(VISION_STORAGE_TRAY_ANGLE);
     storageServo.setRawAngle(VISION_STORAGE_TRAY_ANGLE);
     storageTrayAtVisionAngle = false;
-    storageTrayVisionReadyAt = millis() + VISION_STORAGE_TRAY_SETTLE_MS;
+    storageTrayVisionReadyAt = millis() + (keepTravelScanPose
+        ? std::max(VISION_STORAGE_TRAY_SETTLE_MS, Config::STORAGE_SETTLE_MS)
+        : VISION_STORAGE_TRAY_SETTLE_MS);
 }
 
 void waitStorageTrayAtVisionAngle()
@@ -362,11 +389,10 @@ void applyTemporaryColorCorrection(const TemporaryColorFrame &frame,
     delay(phaseDelayMs(Config::PUT_VISION_SETTLE_MS));
 }
 
-bool alignTemporaryMaterialColor(RecordedPutPose &pose,
-                                 uint8_t expectedColor,
-                                 float scanPosition)
+bool alignTemporaryMaterialCenter(RecordedPutPose &pose,
+                                  float scanPosition,
+                                  bool keepPreparedScanPose = false)
 {
-    (void)expectedColor;
     Serial.print("TEMP CENTER PREPOSITION: M5/M6/ID7=");
     Serial.print(pose.baseAngle);
     Serial.print('/');
@@ -374,18 +400,24 @@ bool alignTemporaryMaterialColor(RecordedPutPose &pose,
     Serial.print('/');
     Serial.println(scanPosition);
 
-    // 转向暂存区记录坐标前先高位收M6，避免M5旋转路径与储料盘干涉。
-    prepareArmForSafeRotation();
-    baseAxis.moveTo(pose.baseAngle);
+    // 2号环的M5方向已在途中高位转好才下降，承接途中姿态时不重复抬升。
+    if (!keepPreparedScanPose)
+    {
+        prepareArmForSafeRotation();
+        baseAxis.moveTo(pose.baseAngle);
+    }
     if (fabsf(pose.horizontalPosition - horizontalCommandPosition) > 0.5f)
     {
         moveHorizontal(pose.horizontalPosition);
     }
-    moveVertical(scanPosition,
-                 Config::M7_DIGIT_SCAN_VELOCITY,
-                 Config::M7_DIGIT_SCAN_ACCELERATION);
+    if (fabsf(verticalCommandPosition - scanPosition) > 0.5f)
+    {
+        moveVertical(scanPosition,
+                     Config::M7_DIGIT_SCAN_VELOCITY,
+                     Config::M7_DIGIT_SCAN_ACCELERATION);
+    }
 
-    // 第二批进入暂存区时已完成一次串口初始化；每件物料只清除途中积累的旧帧。
+    // 本批只对准2号环物料一次，先清除途中积累的旧帧。
     temporaryColorReceiver.discard();
     uint8_t stableFrames = 0;
     const uint32_t startedAt = millis();
@@ -435,8 +467,7 @@ bool alignTemporaryMaterialColor(RecordedPutPose &pose,
         temporaryColorReceiver.discard();
     }
 
-    Serial.print("TEMP COLOR ERROR: alignment timeout, color=");
-    Serial.println(expectedColor);
+    Serial.println("TEMP CENTER ERROR: ring 2 alignment timeout");
     return false;
 }
 
@@ -545,6 +576,63 @@ void placeMaterialAtDepth(const RecordedPutPose &pose, float placeDepth)
                  Config::M7_LIFT_VELOCITY,
                  Config::M7_LIFT_ACCELERATION);
 }
+// 只由主循环的机械臂service调用；运动等待均分帧处理，不阻塞底盘出脉冲。
+void serviceDigitAreaTravel()
+{
+    switch (digitAreaTravelState)
+    {
+    case DigitAreaTravelState::WaitingForReset:
+        if (travelReuseTemporaryCoordinates && !firstTemporaryPosesValid)
+        {
+            Serial.println("TRAVEL SCAN ERROR: first temporary pose unavailable");
+            digitAreaTravelState = DigitAreaTravelState::Failed;
+            return;
+        }
+        // 此时M5/M6/M7离区复位已完成，才能把共享硬件切到数字区控制对象。
+        if (!prepareDigitAreaHardwareForFinalTask())
+        {
+            Serial.println("TRAVEL SCAN ERROR: digit hardware preparation failed");
+            digitAreaTravelState = DigitAreaTravelState::Failed;
+            return;
+        }
+        // 途中保持ID5在离区复位角，不发送识别角命令；到站后再转出。
+        if (travelReuseTemporaryCoordinates)
+        {
+            // 第二批暂存先在M7高位、M6收回时转到2号环底层物料方向。
+            // M6仍保持收回，抵达后再伸出，避免带着伸出的机械臂行驶。
+            baseAxis.startMoveTo(firstTemporaryPoses[TEMPORARY_COUPLING_DIGIT].baseAngle);
+        }
+        digitAreaTravelState = DigitAreaTravelState::WaitingForBase;
+        return;
+
+    case DigitAreaTravelState::WaitingForBase:
+        // service()在下一拍更新到位角度，不能只检查isRunning()而留下旧坐标。
+        if (baseAxis.service())
+        {
+            return;
+        }
+        Serial.print("TRAVEL SCAN: lower M7 while chassis travels, target(0.1mm)=");
+        Serial.println(travelScanPosition);
+        startVerticalMove(travelScanPosition,
+                          Config::M7_DIGIT_SCAN_VELOCITY,
+                          Config::M7_DIGIT_SCAN_ACCELERATION);
+        travelScanReadyAt = millis() + phaseDelayMs(Config::VERTICAL_SETTLE_MS);
+        digitAreaTravelState = DigitAreaTravelState::Lowering;
+        return;
+
+    case DigitAreaTravelState::Lowering:
+        // 沿用现有TTL轴固定运动等待；到站过早时由ARM_RESET_WAIT等待剩余时间。
+        if (static_cast<int32_t>(millis() - travelScanReadyAt) >= 0)
+        {
+            digitAreaTravelState = DigitAreaTravelState::Ready;
+            Serial.println("TRAVEL SCAN: M7 ready; ID5 vision angle deferred until arrival");
+        }
+        return;
+
+    default:
+        return;
+    }
+}
 } // namespace
 
 bool FinalTask_InitArm()
@@ -591,10 +679,52 @@ bool FinalTask_ResetStorageTray()
     return true;
 }
 
+void FinalTask_BeginDigitAreaTravel(bool reuseTemporaryCoordinates,
+                                   float scanPosition)
+{
+    if (!finalArmInitialized)
+    {
+        return;
+    }
+    travelReuseTemporaryCoordinates = reuseTemporaryCoordinates;
+    travelScanPosition = scanPosition >= 0.0f
+                             ? scanPosition : Config::PUT_LOWEST_POSITION;
+    digitAreaPreparedOnArrival = false;
+    digitAreaTravelState = DigitAreaTravelState::WaitingForReset;
+    Serial.println("TRAVEL SCAN: queued after area reset");
+}
+
+void FinalTask_BeginRawAreaTravel()
+{
+    if (!finalArmInitialized)
+    {
+        return;
+    }
+    // 等待当前数字区离场复位或首轮M5回零完成，再切换原料区的共享对象。
+    rawAreaTravelPending = true;
+    Serial.println("RAW TRAVEL: queued after arm reset");
+}
+
 bool FinalTask_PrepareDigitAreaOnArrival()
 {
     if (!finalArmInitialized)
     {
+        return false;
+    }
+    if (digitAreaTravelState == DigitAreaTravelState::Ready)
+    {
+        // 到达粗加工区/暂存区后才转出储料盘；保留途中M7高度和M5方向。
+        // 防止重复调用到站准备时再次下发同一舵机命令。
+        if (!digitAreaPreparedOnArrival)
+        {
+            commandStorageTrayToVisionAngle(true);
+            digitAreaPreparedOnArrival = true;
+        }
+        return true;
+    }
+    if (digitAreaTravelState == DigitAreaTravelState::Failed)
+    {
+        digitAreaTravelState = DigitAreaTravelState::None;
         return false;
     }
     // 原料区与数字区共享通信资源；这里只做轻量重新绑定，不重复执行
@@ -660,6 +790,11 @@ void FinalTask_BeginAreaArmReset(bool rawArea)
         return;
     }
 
+    digitAreaTravelState = DigitAreaTravelState::None;
+    digitAreaPreparedOnArrival = false;
+    rawAreaTravelPending = false;
+    rawAreaTravelActive = false;
+
     if (rawArea)
     {
         areaResetBackend = AreaResetBackend::Raw;
@@ -718,7 +853,10 @@ void FinalTask_ServiceArmReset()
         {
             areaResetBackend = AreaResetBackend::None;
         }
-        return;
+        else
+        {
+            return;
+        }
     }
 
     if (baseOnlyResetActive)
@@ -729,32 +867,55 @@ void FinalTask_ServiceArmReset()
             baseOnlyResetActive = false;
             Serial.println("M5-ONLY RESET: complete");
         }
-        return;
+        else
+        {
+            return;
+        }
     }
 
-    if (areaResetBackend != AreaResetBackend::Digit || !digitAreaResetActive)
+    if (areaResetBackend == AreaResetBackend::Digit && digitAreaResetActive)
     {
-        return;
-    }
-
-    baseAxis.service();
-    if (!baseAxis.isRunning() &&
-        static_cast<int32_t>(millis() - digitAreaResetReadyAt) >= 0)
-    {
+        baseAxis.service();
+        if (baseAxis.isRunning() ||
+            static_cast<int32_t>(millis() - digitAreaResetReadyAt) < 0)
+        {
+            return;
+        }
         digitAreaResetActive = false;
         areaResetBackend = AreaResetBackend::None;
         Serial.println("DIGIT EXIT: asynchronous arm reset complete");
     }
+    if (rawAreaTravelPending)
+    {
+        rawAreaTravelPending = false;
+        rawAreaTravelActive = true;
+        FinalTask_BeginRawPickupTravel();
+    }
+    if (rawAreaTravelActive)
+    {
+        FinalTask_ServiceRawPickupTravel();
+        if (FinalTask_RawPickupTravelComplete())
+        {
+            rawAreaTravelActive = false;
+        }
+        return;
+    }
+    serviceDigitAreaTravel();
 }
 
 bool FinalTask_ArmResetComplete()
 {
     if (areaResetBackend == AreaResetBackend::Raw)
     {
-        return FinalTask_RawAreaArmResetComplete();
+        return false;
     }
+    const bool travelComplete =
+        digitAreaTravelState == DigitAreaTravelState::None ||
+        digitAreaTravelState == DigitAreaTravelState::Ready ||
+        digitAreaTravelState == DigitAreaTravelState::Failed;
     return areaResetBackend == AreaResetBackend::None &&
-           !digitAreaResetActive && !baseOnlyResetActive;
+           !digitAreaResetActive && !baseOnlyResetActive && travelComplete &&
+           !rawAreaTravelPending && !rawAreaTravelActive;
 }
 
 void FinalTask_MoveBaseTo(float angleTenthDegree)
@@ -802,14 +963,31 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
                                 const uint8_t targetDigits[3],
                                 bool pickBack,
                                 bool reuseTemporaryCoordinates,
-                                float placeDepthReduction,
-                                const uint8_t targetColors[3])
+                                float placePosition,
+                                const uint8_t targetColors[3],
+                                float scanPosition)
 {
+    // 保留既有调用接口；第二轮暂存只使用2号环圆心，不按颜色分别识别。
+    (void)targetColors;
     if (!finalArmInitialized || sourceSlots == nullptr || targetDigits == nullptr)
     {
         return false;
     }
 
+    // 两个位置分别取值；普通粗加工/第一批暂存继续使用原始默认位置。
+    const float placeDepth = placePosition >= 0.0f
+                                 ? placePosition : Config::PUT_PLACE_POSITION;
+    const float temporaryColorScanPosition = scanPosition >= 0.0f
+                                 ? scanPosition : Config::PUT_LOWEST_POSITION;
+    const bool keepPreparedTemporaryPose =
+        digitAreaTravelState == DigitAreaTravelState::Ready &&
+        travelReuseTemporaryCoordinates && reuseTemporaryCoordinates &&
+        firstTemporaryPosesValid &&
+        fabsf(baseAxis.position() -
+              firstTemporaryPoses[TEMPORARY_COUPLING_DIGIT].baseAngle) <= 0.5f &&
+        fabsf(verticalCommandPosition - temporaryColorScanPosition) <= 0.5f;
+    // 途中姿态只供本次区域的2号环圆心识别使用，重试恢复原安全动作。
+    digitAreaTravelState = DigitAreaTravelState::None;
     if (digitAreaPreparedOnArrival)
     {
         // ID5命令已在到达功能区时发送；这里只等待尚未完成的停稳时间。
@@ -835,13 +1013,19 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
             Serial.println("TEMP ERROR: first coordinates are not available");
             return false;
         }
-        for (uint8_t digit = 1; digit <= 3; ++digit)
-        {
-            poses[digit] = firstTemporaryPoses[digit];
-        }
-        // 颜色相机协议整批只初始化一次，三件物料之间仅清空旧帧。
+        // 只在第一轮2号环坐标附近识别物料圆心，不再逐件识别1/2/3号环。
+        // 将新旧2号环的平面X/Y偏移应用到第一轮全部坐标；单点只补偿平移。
+        RecordedPutPose secondDigit2 = firstTemporaryPoses[TEMPORARY_COUPLING_DIGIT];
         temporaryColorReceiver.initialize();
-        Serial.println("TEMP BATCH 2: use first coordinates as color-alignment prepositions");
+        Serial.println("TEMP BATCH 2: align ring 2 center only, couple first-round poses");
+        if (!alignTemporaryMaterialCenter(secondDigit2,
+                                          temporaryColorScanPosition,
+                                          keepPreparedTemporaryPose) ||
+            !coupleSecondRoundPoses(firstTemporaryPoses, secondDigit2, poses))
+        {
+            resetArmToHighZero();
+            return false;
+        }
     }
     else
     {
@@ -891,31 +1075,15 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
         }
     }
 
-    resetArmToHighZero();
-    const float placeDepth = std::max(
-        Config::PUT_PLACE_POSITION - placeDepthReduction, 0.0f);
-    const float temporaryColorScanPosition = std::max(
-        Config::PUT_LOWEST_POSITION - placeDepthReduction, 0.0f);
+    // 第二批暂存识别后直接进入取盘；取盘函数会先升高M7并收回M6。
+    if (!reuseTemporaryCoordinates)
+    {
+        resetArmToHighZero();
+    }
     for (uint8_t i = 0; i < 3; ++i)
     {
         const uint8_t slot = constrain(sourceSlots[i], 1, 3);
         const uint8_t digit = constrain(targetDigits[i], 1, 3);
-        if (reuseTemporaryCoordinates)
-        {
-            // 第二次暂存区：先看第一层同色物料，更新该位置后再去储料盘取第二层物料。
-            if (!storageTrayAtVisionAngle)
-            {
-                moveStorageTrayToVisionAngle();
-            }
-            if (!alignTemporaryMaterialColor(poses[digit],
-                                             targetColors != nullptr ? targetColors[i] : 0,
-                                             temporaryColorScanPosition))
-            {
-                resetArmToHighZero();
-                return false;
-            }
-            // 后续取盘函数会统一执行M7升高、M6收回，无需在这里重复检查M7高位。
-        }
         takeMaterialFromStorageContinuous(slot);
         storageTrayAtVisionAngle = false;
         placeMaterialAtDepth(poses[digit], placeDepth);
