@@ -1,0 +1,46 @@
+#ifndef REWIND_ARM_CONTROLLER_H
+#define REWIND_ARM_CONTROLLER_H
+
+#include <Arduino.h>
+
+class ArmController
+{
+public:
+    bool begin();
+
+    // M5机械臂底座步进电机，单位：0.1 degree。
+    void moveBaseTo(float angleTenthDegree);
+
+    // M6水平伸缩轴，单位：0.1 mm。
+    void moveHorizontalTo(float positionTenthMm);
+
+    // M7垂直升降轴，单位：0.1 mm。
+    void moveVerticalTo(float positionTenthMm);
+
+    void setStowed(bool stowed);
+    void beginAreaReset(bool rawArea);
+    bool beginBaseResetOnly();
+    void service();
+    bool resetComplete() const;
+    // 去原料区途中异步下降M7到识别高度；到站识别后再下降夹取。
+    void beginRawAreaTravel();
+    bool rawPickupTravelReady() const;
+    // 离开原料区/粗加工区后，复位结束即在行驶中准备下一次识别姿态。
+    // scanPositionTenthMm为M7下降深度，负值使用普通数字区识别位置。
+    void beginDigitAreaTravel(bool reuseTemporaryCoordinates = false,
+                              float scanPositionTenthMm = -1.0f,
+                              uint8_t firstTargetDigit = 2);
+    bool prepareDigitAreaOnArrival();
+
+    bool pickRawBatch(const uint8_t colors[3], const uint8_t slots[3],
+                      bool secondRoundArrival = false);
+    bool processDigitArea(const uint8_t sourceSlots[3],
+                          const uint8_t targetDigits[3],
+                          bool pickBack,
+                          bool reuseTemporaryCoordinates = false,
+                          float placePositionTenthMm = -1.0f,
+                          const uint8_t targetColors[3] = nullptr,
+                          float scanPositionTenthMm = -1.0f);
+};
+
+#endif
