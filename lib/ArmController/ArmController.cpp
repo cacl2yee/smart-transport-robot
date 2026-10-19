@@ -13,11 +13,9 @@ bool ArmController::resetComplete() const { return FinalTask_ArmResetComplete();
 void ArmController::beginRawAreaTravel() { FinalTask_BeginRawAreaTravel(); }
 bool ArmController::rawPickupTravelReady() const { return FinalTask_RawPickupTravelReady(); }
 void ArmController::beginDigitAreaTravel(bool reuseCoordinates,
-                                         float scanPosition,
-                                         uint8_t firstTargetDigit)
+                                         float scanPosition)
 {
-    FinalTask_BeginDigitAreaTravel(reuseCoordinates, scanPosition,
-                                   firstTargetDigit);
+    FinalTask_BeginDigitAreaTravel(reuseCoordinates, scanPosition);
 }
 bool ArmController::prepareDigitAreaOnArrival() { return FinalTask_PrepareDigitAreaOnArrival(); }
 

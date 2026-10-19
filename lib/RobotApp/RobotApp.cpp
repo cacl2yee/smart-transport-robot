@@ -491,22 +491,13 @@ void prepareM7ForNextWorkArea(RoutePointId leavingPoint)
     }
 
     // 原料 -> 粗加工，以及粗加工 -> 暂存（含途中拐点）都提前准备M7。
-    // 第二批暂存区识别第一层物料，使用独立识别深度和第一件位置。
+    // 第二批暂存区只识别第一层2号环物料，使用独立识别深度。
     const bool secondTemporaryArrival =
         leavingPoint == POINT_COARSE && workAreaVisitCount[2] == 1;
-    uint8_t firstTargetDigit = 2;
-    if (secondTemporaryArrival)
-    {
-        const TaskPlanner::TaskCode task =
-            TaskPlanner::fromLegacyArrays(qr_int_str, qr_position);
-        firstTargetDigit = TaskPlanner::makeTemporaryPlan(
-            task, TaskPlanner::SECOND_BATCH_INDEX).targetDigits[0];
-    }
     arm.beginDigitAreaTravel(
         secondTemporaryArrival,
         secondTemporaryArrival
-            ? ArmConfig::TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM : -1.0f,
-        firstTargetDigit);
+            ? ArmConfig::TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM : -1.0f);
 }
 
 void beginWorkAreaTaskAfterArrival(RoutePointId point);

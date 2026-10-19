@@ -11,11 +11,10 @@ bool FinalTask_ResetStorageTray();
 
 // 离区复位和ID5出口复位发出后调用；Service在复位和M5预定位完成后
 // 异步降低M7，与底盘行驶并行。ID5途中保持出口复位角，到站才转出。
-// 第二批暂存区按第一件数字预转M5，使用独立识别位置。
+// 第二批暂存区固定按2号环预转M5，使用独立识别位置。
 // scanPosition单位为0.1mm下降深度，负值使用普通识别位置；不阻塞等待运动完成。
 void FinalTask_BeginDigitAreaTravel(bool reuseTemporaryCoordinates = false,
-                                   float scanPosition = -1.0f,
-                                   uint8_t firstTargetDigit = 2);
+                                   float scanPosition = -1.0f);
 
 // 到达粗加工区/暂存区时承接途中识别姿态，并在保持M7高度时转出ID5。
 // 没有途中准备时保留原初始化；识别前仅等待ID5剩余停稳时间。
@@ -60,10 +59,11 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
                             bool secondRoundArrival = false);
 
 // sourceSlots指定取料储料盘，targetDigits指定对应的目标数字位置。
-// pickBack=true时再夹回原储料盘；reuseTemporaryCoordinates=true时跳过识别，
-// 复用第一次暂存区保存的数字坐标。placePosition与scanPosition分别指定
+// pickBack=true时再夹回原储料盘；reuseTemporaryCoordinates=true时只识别
+// 2号环物料圆心，用新旧2号环的平面偏移耦合第一次暂存的三个坐标。
+// placePosition与scanPosition分别指定
 // 放置和颜色识别时的M7下降深度，单位0.1mm，互不推导；负值使用普通位置。
-// 第二次暂存区在第一轮坐标附近只根据相机圆心偏差校准，不过滤颜色。
+// 第二次暂存区仅校准2号环圆心，不过滤颜色；三件物料沿用原任务放置顺序。
 // targetColors保留用于接口兼容，不影响圆心校准。
 bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
                                 const uint8_t targetDigits[3],

@@ -47,6 +47,7 @@ constexpr uint32_t VISION_STORAGE_TRAY_SETTLE_MS = 0; // 储料盘转到视觉�
 constexpr float TEMP_COLOR_CENTER_TOLERANCE_PX = 3.0f; // [实机必调] 第二次暂存区颜色圆心误差
 constexpr uint8_t TEMP_COLOR_STABLE_FRAME_COUNT = 4; // 连续居中帧数
 constexpr uint32_t TEMP_COLOR_ALIGN_TIMEOUT_MS = 15000; // 单个颜色校准超时
+constexpr uint8_t TEMPORARY_COUPLING_DIGIT = 2; // 第二轮暂存区只识别中间环物料圆心
 bool finalArmInitialized = false;
 RecordedPutPose firstCoarsePoses[4];
 bool firstCoarsePosesValid = false;
@@ -69,7 +70,6 @@ enum class DigitAreaTravelState : uint8_t
 DigitAreaTravelState digitAreaTravelState = DigitAreaTravelState::None;
 float travelScanPosition = Config::PUT_LOWEST_POSITION;
 bool travelReuseTemporaryCoordinates = false;
-uint8_t travelFirstTargetDigit = 2;
 uint32_t travelScanReadyAt = 0;
 
 struct TemporaryColorFrame
@@ -210,7 +210,7 @@ bool coupleSecondRoundPoses(const RecordedPutPose firstRound[4],
         }
     }
 
-    Serial.print("SECOND COARSE COUPLING: offset X/Y(0.1mm)=");
+    Serial.print("SECOND ROUND COUPLING: offset X/Y(0.1mm)=");
     Serial.print(offsetX);
     Serial.print('/');
     Serial.println(offsetY);
@@ -389,12 +389,10 @@ void applyTemporaryColorCorrection(const TemporaryColorFrame &frame,
     delay(phaseDelayMs(Config::PUT_VISION_SETTLE_MS));
 }
 
-bool alignTemporaryMaterialColor(RecordedPutPose &pose,
-                                 uint8_t expectedColor,
-                                 float scanPosition,
-                                 bool keepPreparedScanPose = false)
+bool alignTemporaryMaterialCenter(RecordedPutPose &pose,
+                                  float scanPosition,
+                                  bool keepPreparedScanPose = false)
 {
-    (void)expectedColor;
     Serial.print("TEMP CENTER PREPOSITION: M5/M6/ID7=");
     Serial.print(pose.baseAngle);
     Serial.print('/');
@@ -402,8 +400,7 @@ bool alignTemporaryMaterialColor(RecordedPutPose &pose,
     Serial.print('/');
     Serial.println(scanPosition);
 
-    // 第一件的M5已在途中高位转好才下降，无需到站后抬高再下降。
-    // 后续各件仍按原顺序先高位收M6，再旋转M5。
+    // 2号环的M5方向已在途中高位转好才下降，承接途中姿态时不重复抬升。
     if (!keepPreparedScanPose)
     {
         prepareArmForSafeRotation();
@@ -420,7 +417,7 @@ bool alignTemporaryMaterialColor(RecordedPutPose &pose,
                      Config::M7_DIGIT_SCAN_ACCELERATION);
     }
 
-    // 第二批进入暂存区时已完成一次串口初始化；每件物料只清除途中积累的旧帧。
+    // 本批只对准2号环物料一次，先清除途中积累的旧帧。
     temporaryColorReceiver.discard();
     uint8_t stableFrames = 0;
     const uint32_t startedAt = millis();
@@ -470,8 +467,7 @@ bool alignTemporaryMaterialColor(RecordedPutPose &pose,
         temporaryColorReceiver.discard();
     }
 
-    Serial.print("TEMP COLOR ERROR: alignment timeout, color=");
-    Serial.println(expectedColor);
+    Serial.println("TEMP CENTER ERROR: ring 2 alignment timeout");
     return false;
 }
 
@@ -586,9 +582,7 @@ void serviceDigitAreaTravel()
     switch (digitAreaTravelState)
     {
     case DigitAreaTravelState::WaitingForReset:
-        if (travelReuseTemporaryCoordinates &&
-            (!firstTemporaryPosesValid || travelFirstTargetDigit < 1 ||
-             travelFirstTargetDigit > Config::STORAGE_SLOT_COUNT))
+        if (travelReuseTemporaryCoordinates && !firstTemporaryPosesValid)
         {
             Serial.println("TRAVEL SCAN ERROR: first temporary pose unavailable");
             digitAreaTravelState = DigitAreaTravelState::Failed;
@@ -604,9 +598,9 @@ void serviceDigitAreaTravel()
         // 途中保持ID5在离区复位角，不发送识别角命令；到站后再转出。
         if (travelReuseTemporaryCoordinates)
         {
-            // 第二批暂存先在M7高位、M6收回时转到第一件底层物料方向。
+            // 第二批暂存先在M7高位、M6收回时转到2号环底层物料方向。
             // M6仍保持收回，抵达后再伸出，避免带着伸出的机械臂行驶。
-            baseAxis.startMoveTo(firstTemporaryPoses[travelFirstTargetDigit].baseAngle);
+            baseAxis.startMoveTo(firstTemporaryPoses[TEMPORARY_COUPLING_DIGIT].baseAngle);
         }
         digitAreaTravelState = DigitAreaTravelState::WaitingForBase;
         return;
@@ -686,15 +680,13 @@ bool FinalTask_ResetStorageTray()
 }
 
 void FinalTask_BeginDigitAreaTravel(bool reuseTemporaryCoordinates,
-                                   float scanPosition,
-                                   uint8_t firstTargetDigit)
+                                   float scanPosition)
 {
     if (!finalArmInitialized)
     {
         return;
     }
     travelReuseTemporaryCoordinates = reuseTemporaryCoordinates;
-    travelFirstTargetDigit = firstTargetDigit;
     travelScanPosition = scanPosition >= 0.0f
                              ? scanPosition : Config::PUT_LOWEST_POSITION;
     digitAreaPreparedOnArrival = false;
@@ -975,6 +967,8 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
                                 const uint8_t targetColors[3],
                                 float scanPosition)
 {
+    // 保留既有调用接口；第二轮暂存只使用2号环圆心，不按颜色分别识别。
+    (void)targetColors;
     if (!finalArmInitialized || sourceSlots == nullptr || targetDigits == nullptr)
     {
         return false;
@@ -988,12 +982,11 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
     const bool keepPreparedTemporaryPose =
         digitAreaTravelState == DigitAreaTravelState::Ready &&
         travelReuseTemporaryCoordinates && reuseTemporaryCoordinates &&
-        travelFirstTargetDigit == targetDigits[0] &&
         firstTemporaryPosesValid &&
         fabsf(baseAxis.position() -
-              firstTemporaryPoses[travelFirstTargetDigit].baseAngle) <= 0.5f &&
+              firstTemporaryPoses[TEMPORARY_COUPLING_DIGIT].baseAngle) <= 0.5f &&
         fabsf(verticalCommandPosition - temporaryColorScanPosition) <= 0.5f;
-    // 途中姿态只供本次区域的首次识别使用，重试和后续单件恢复原安全动作。
+    // 途中姿态只供本次区域的2号环圆心识别使用，重试恢复原安全动作。
     digitAreaTravelState = DigitAreaTravelState::None;
     if (digitAreaPreparedOnArrival)
     {
@@ -1020,13 +1013,19 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
             Serial.println("TEMP ERROR: first coordinates are not available");
             return false;
         }
-        for (uint8_t digit = 1; digit <= 3; ++digit)
-        {
-            poses[digit] = firstTemporaryPoses[digit];
-        }
-        // 颜色相机协议整批只初始化一次，三件物料之间仅清空旧帧。
+        // 只在第一轮2号环坐标附近识别物料圆心，不再逐件识别1/2/3号环。
+        // 将新旧2号环的平面X/Y偏移应用到第一轮全部坐标；单点只补偿平移。
+        RecordedPutPose secondDigit2 = firstTemporaryPoses[TEMPORARY_COUPLING_DIGIT];
         temporaryColorReceiver.initialize();
-        Serial.println("TEMP BATCH 2: use first coordinates as color-alignment prepositions");
+        Serial.println("TEMP BATCH 2: align ring 2 center only, couple first-round poses");
+        if (!alignTemporaryMaterialCenter(secondDigit2,
+                                          temporaryColorScanPosition,
+                                          keepPreparedTemporaryPose) ||
+            !coupleSecondRoundPoses(firstTemporaryPoses, secondDigit2, poses))
+        {
+            resetArmToHighZero();
+            return false;
+        }
     }
     else
     {
@@ -1076,7 +1075,8 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
         }
     }
 
-    if (!keepPreparedTemporaryPose)
+    // 第二批暂存识别后直接进入取盘；取盘函数会先升高M7并收回M6。
+    if (!reuseTemporaryCoordinates)
     {
         resetArmToHighZero();
     }
@@ -1084,23 +1084,6 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
     {
         const uint8_t slot = constrain(sourceSlots[i], 1, 3);
         const uint8_t digit = constrain(targetDigits[i], 1, 3);
-        if (reuseTemporaryCoordinates)
-        {
-            // 第二次暂存区：先看第一层同色物料，更新该位置后再去储料盘取第二层物料。
-            if (!storageTrayAtVisionAngle)
-            {
-                moveStorageTrayToVisionAngle();
-            }
-            if (!alignTemporaryMaterialColor(poses[digit],
-                                             targetColors != nullptr ? targetColors[i] : 0,
-                                             temporaryColorScanPosition,
-                                             keepPreparedTemporaryPose && i == 0))
-            {
-                resetArmToHighZero();
-                return false;
-            }
-            // 后续取盘函数会统一执行M7升高、M6收回，无需在这里重复检查M7高位。
-        }
         takeMaterialFromStorageContinuous(slot);
         storageTrayAtVisionAngle = false;
         placeMaterialAtDepth(poses[digit], placeDepth);

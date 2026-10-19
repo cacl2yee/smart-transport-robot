@@ -27,9 +27,9 @@ public:
     bool rawPickupTravelReady() const;
     // 离开原料区/粗加工区后，复位结束即在行驶中准备下一次识别姿态。
     // scanPositionTenthMm为M7下降深度，负值使用普通数字区识别位置。
+    // 第二轮暂存区固定预转向2号环物料。
     void beginDigitAreaTravel(bool reuseTemporaryCoordinates = false,
-                              float scanPositionTenthMm = -1.0f,
-                              uint8_t firstTargetDigit = 2);
+                              float scanPositionTenthMm = -1.0f);
     bool prepareDigitAreaOnArrival();
 
     bool pickRawBatch(const uint8_t colors[3], const uint8_t slots[3],
