@@ -2,6 +2,7 @@
 #define REWIND_ARM_CONFIG_H
 
 #include <Arduino.h>
+#include "ArmActionConfig.h"
 
 namespace ArmConfig
 {
@@ -27,46 +28,15 @@ constexpr float WORK_M6_LENGTHS[2][3] = {
     {80.0f, 120.0f, 50.0f},
     {80.0f, 180.0f, 160.0f}};
 
-// [实机必调] 第二批暂存区的两个独立M7位置，单位：0.1 mm。
-// 均为相对高位软件零点的下降深度；增大表示下降更深，不是离地高度。
-// 识别位置：只观察第一层2号环物料圆心，途中预下降和到站对准共用此值。
-constexpr float TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM = 1100.0f; // 110 mm
-// 放置位置：第二层物料释放深度，只影响放置，不改变识别或途中预下降。
-constexpr float TEMPORARY_SECOND_PLACE_POSITION_TENTH_MM = 750.0f; // 75 mm
+// 槽位数量属于硬件布局。取盘、原料入盘、地面回存的坐标和动作参数
+// 分别在ArmActionConfig.h中配置，不再共用StorageReturn参数组。
+constexpr uint8_t STORAGE_SLOT_COUNT = 3;
 
-// 原料区放入储料盘与粗加工区回存物料共用的唯一参数源。
-// 修改这里会同时影响两条入盘路径，禁止在各运行时中再复制独立数值。
-namespace StorageReturn
-{
-constexpr uint8_t SLOT_COUNT = 3;
-
-// [实机必调] ID5储料盘舵机角度；单位：degree。
-constexpr float ID5_SLOT_ANGLES_DEG[SLOT_COUNT] = {-79.0f, -5.0f, 78.0f};
-
-// [实机必调] M5机械臂底座入盘角度；单位：0.1 degree。
-constexpr float M5_SLOT_ANGLES_TENTH_DEG[SLOT_COUNT] = {
-    -1080.0f, -1100.0f, -1090.0f};
-
-// [实机必调] M6入盘伸长位置；单位：0.1 mm。
-// 可使用小范围负值：-10表示向负方向移动1 mm，-20表示向负方向移动2 mm。
-constexpr float M6_SLOT_POSITIONS_TENTH_MM[SLOT_COUNT] = {
-    0.0f, -20.0f, -20.0f};
-
-// [实机必调]
-// 作用：物料放入储料盘时M7的下降深度；单位：0.1 mm。
-// 增大：夹爪下降更深；风险：过大会碰撞储料盘；粗加工区已用值：380。
-constexpr float M7_PLACE_POSITION_TENTH_MM = 345.0f;
-
-// M7向储料盘下降时的TTL运动参数。
-constexpr uint16_t M7_PLACE_VELOCITY = 20000;
-constexpr uint8_t M7_PLACE_ACCELERATION = 100;
-
-// 到达入盘位置后、松开夹爪前的额外稳定时间；单位：ms。
-constexpr uint32_t PLACE_ARRIVAL_SETTLE_MS = 40;
-
-// ID4夹爪释放物料时的角度；单位：degree。
-constexpr int GRIPPER_RELEASE_ANGLE_DEG = -50;
-} // namespace StorageReturn
+// 保留整车接口名称，调参请修改ArmActionConfig.h中的唯一配置源。
+constexpr float TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM =
+    ArmActionConfig::TemporaryScan::M7_POSITION_TENTH_MM;
+constexpr float TEMPORARY_SECOND_PLACE_POSITION_TENTH_MM =
+    ArmActionConfig::TemporaryStack::M7_POSITION_TENTH_MM;
 } // namespace ArmConfig
 
 #endif

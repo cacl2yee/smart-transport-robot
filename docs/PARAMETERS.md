@@ -4,19 +4,20 @@
 |---|---|---|
 | `include/RobotConfig.h` | 公共串口、显示屏、启动键 | bit/s、ms |
 | `include/MotionConfig.h` | 平移、旋转、IMU和航向PID | rpm、s、rad |
-| `include/ArmConfig.h` | M5/M6工作零位、第二轮暂存识别及放置位置 | 0.1 degree、0.1 mm |
+| `include/ArmActionConfig.h` | 原料/储料盘/地面夹取及各放置路径的独立动作参数 | 0.1 degree、0.1 mm、ms |
+| `include/ArmConfig.h` | M5/M6工作零位、公共行程和整车兼容接口 | 0.1 degree、0.1 mm |
 | `include/GripperConfig.h` | 夹爪与ID5储料盘公共约束 | ID、degree、ms |
 | `include/VisionConfig.h` | 相机启用项和协议常量 | byte、px、ms |
 | `include/RouteConfig.h` | 启停区、工作区路线和停留 | mm、rad、ms |
 
 ## 第二轮暂存区M7独立参数
 
-在`include/ArmConfig.h`中分别调整以下两个值，单位均为0.1mm，表示从高位软件零点向下移动的深度，数值越大下降越深：
+在`include/ArmActionConfig.h`中分别调整以下两个值，单位均为0.1mm，表示从高位软件零点向下移动的深度，数值越大下降越深。`ArmConfig.h`中的旧名称保留为兼容别名：
 
 | 参数 | 当前值 | 作用 |
 |---|---|---|
-| `TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM` | 1100（110mm） | 途中预下降及到站后仅2号环底层物料圆心识别 |
-| `TEMPORARY_SECOND_PLACE_POSITION_TENTH_MM` | 750（75mm） | 三件第二层物料的放置、松爪深度 |
+| `TemporaryScan::M7_POSITION_TENTH_MM` | 1100（110mm） | 途中预下降及到站后仅2号环底层物料圆心识别 |
+| `TemporaryStack::M7_POSITION_TENTH_MM` | 750（75mm） | 三件第二层物料的放置、松爪深度 |
 
 识别和放置位置不再共用码垛高度补偿，也不会由另一个位置推导。修改放置参数不会改变识别和途中预下降；修改识别参数不会改变放置深度。本次单点识别修改保留现场已有的110mm/75mm设置。
 
@@ -28,8 +29,7 @@
 2. M5角度增大表示沿驱动器既有正方向旋转，不代表物理顺时针。
 3. M6/M7位置增大效果以既有方向位为准；方向位不能用于补偿坐标误差。
 4. 实际运动、到位稳定和额外安全等待分别调整并分别记录。
-5. 每次只改一组参数，编译七环境，再进行低速单模块实机验证。
+5. 每次只改一组参数，编译主程序及十个测试入口，再进行低速单模块实机验证。
 6. 储料盘`ID5`参数不得放入M5底座参数组。
 
-兼容运行库中的场景专用已验证参数暂时原位保留。迁移这些参数前必须先建立实机
-动作快照；仅靠编译无法证明碰撞边界，因此不得为了目录整齐一次性改名或合并。
+取放动作已按场景迁移到独立配置，默认值保留拆分前的有效数值。[机械臂动作参数说明](ARM_ACTION_PARAMETERS.md)列出了每组的高度、槽位坐标、速度、夹爪和等待时间，以及六项配置隔离检查。

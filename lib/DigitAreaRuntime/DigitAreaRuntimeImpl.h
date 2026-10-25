@@ -11,47 +11,47 @@ namespace Config
 {
 // -------------------- PutTest实机调试参数 --------------------
 // 视觉调整幅度：数值越大，单次M5旋转和M6伸缩越多。
-constexpr float PUT_VISION_X_GAIN = 3.0f; // [实机必调] M5视觉补偿增益
-constexpr float PUT_VISION_Y_GAIN = 4.0f; // [实机必调] M6视觉补偿增益
+constexpr float PUT_VISION_X_GAIN = ArmActionConfig::DigitScan::VISION_X_GAIN; // [实机必调] M5视觉补偿增益
+constexpr float PUT_VISION_Y_GAIN = ArmActionConfig::DigitScan::VISION_Y_GAIN; // [实机必调] M6视觉补偿增益
 
 // 以数字2中心坐标为基准搜索数字3；数字1由数字2、3的中心坐标预测。
-constexpr float PUT_DIGIT3_M5_OFFSET = -450.0f; // [实机必调] -450=-45度
+constexpr float PUT_DIGIT3_M5_OFFSET = ArmActionConfig::DigitScan::DIGIT3_M5_OFFSET_TENTH_DEG; // [实机必调] -450=-45度
 // [旧流程保留] 数字1改为由数字2、3坐标预测，当前不再使用此视觉预定位参数。
 constexpr float PUT_DIGIT1_M5_OFFSET = 400.0f;
 // [实机必调] 数字2识别完成后，搜索数字3时M6向外增加的长度；单位：0.1 mm。
 // PutTest、粗加工区、暂存区分别调节，互不影响；360表示向外伸长36 mm。
-constexpr float PUT_SIDE_M6_EXTENSION = 360.0f; // PutTest专用
-constexpr float COARSE_SIDE_M6_EXTENSION = 360.0f; // 粗加工区专用
-constexpr float TEMPORARY_SIDE_M6_EXTENSION = 360.0f; // 暂存区专用
+constexpr float PUT_SIDE_M6_EXTENSION = ArmActionConfig::DigitScan::PUTTEST_SIDE_M6_EXTENSION_TENTH_MM; // PutTest专用
+constexpr float COARSE_SIDE_M6_EXTENSION = ArmActionConfig::DigitScan::COARSE_SIDE_M6_EXTENSION_TENTH_MM; // 粗加工区专用
+constexpr float TEMPORARY_SIDE_M6_EXTENSION = ArmActionConfig::DigitScan::TEMPORARY_SIDE_M6_EXTENSION_TENTH_MM; // 暂存区专用
 
 constexpr uint8_t PUT_CAMERA_RX_PIN = PE7;
 constexpr uint8_t PUT_CAMERA_TX_PIN = PE8;
-constexpr float PUT_LOWEST_POSITION = 1300.0f; // [实机必调] ID7数字扫描位置，单位0.1 mm
-constexpr float PUT_PLACE_POSITION = PUT_LOWEST_POSITION + 100.0f; // [实机必调] ID7地面取放高度，当前1450
-constexpr float PUT_HORIZONTAL_INITIAL_POSITION = 300.0f; // [实机必调] 数字2识别前ID6预伸，100=10 mm
-constexpr uint32_t PUT_DIGIT2_M6_PRE_EXTEND_WAIT_MS = 100; // [实机必调] 预伸命令后的额外停稳时间
-constexpr float PUT_CENTER_TOLERANCE_PX = 2.0f; // [实机必调] 数字中心允许误差，单位px
-constexpr uint8_t PUT_STABLE_FRAME_COUNT = 2; // 连续满足中心误差的帧数
-constexpr uint32_t PUT_DIGIT_TIMEOUT_MS = 30000;
-constexpr uint32_t PUT_VISION_SETTLE_MS = 120;
-constexpr uint32_t PUT_PLACE_EXTRA_WAIT_MS = 500; // [实机必调] ID7长距离下降后的额外等待
-constexpr uint32_t PUT_PLACE_SETTLE_MS = 200; // [实机必调] 到达地面取放高度后、夹爪动作前稳定0.2s
-constexpr uint32_t PUT_RELEASE_SETTLE_MS = 200;
+constexpr float PUT_LOWEST_POSITION = ArmActionConfig::DigitScan::M7_POSITION_TENTH_MM; // [实机必调] ID7数字扫描位置，单位0.1 mm
+constexpr float PUT_PLACE_POSITION = ArmActionConfig::GroundPlace::M7_POSITION_TENTH_MM; // 仅地面放置，不再与识别或夹取深度耦合
+constexpr float PUT_HORIZONTAL_INITIAL_POSITION = ArmActionConfig::DigitScan::M6_INITIAL_POSITION_TENTH_MM; // [实机必调] 数字2识别前ID6预伸，100=10 mm
+constexpr uint32_t PUT_DIGIT2_M6_PRE_EXTEND_WAIT_MS = ArmActionConfig::DigitScan::M6_PRE_EXTEND_WAIT_MS; // [实机必调] 预伸命令后的额外停稳时间
+constexpr float PUT_CENTER_TOLERANCE_PX = ArmActionConfig::DigitScan::CENTER_TOLERANCE_PX; // [实机必调] 数字中心允许误差，单位px
+constexpr uint8_t PUT_STABLE_FRAME_COUNT = ArmActionConfig::DigitScan::STABLE_FRAME_COUNT; // 连续满足中心误差的帧数
+constexpr uint32_t PUT_DIGIT_TIMEOUT_MS = ArmActionConfig::DigitScan::ALIGN_TIMEOUT_MS;
+constexpr uint32_t PUT_VISION_SETTLE_MS = ArmActionConfig::DigitScan::VISION_SETTLE_MS;
+constexpr uint32_t PUT_PLACE_EXTRA_WAIT_MS = ArmActionConfig::GroundPlace::EXTRA_M7_TRAVEL_WAIT_MS; // [实机必调] ID7长距离下降后的额外等待
+constexpr uint32_t PUT_PLACE_SETTLE_MS = ArmActionConfig::GroundPlace::BEFORE_RELEASE_MS; // [实机必调] 到达地面取放高度后、夹爪动作前稳定0.2s
+constexpr uint32_t PUT_RELEASE_SETTLE_MS = ArmActionConfig::GroundPlace::AFTER_RELEASE_MS;
 
 // -------------------- 粗加工区/暂存区从地面夹取：夹爪独立等待参数 --------------------
 // [实机必调] 单位：ms。默认值复制当前时序，修改后不影响地面放料或储料盘取放。
-constexpr uint32_t GROUND_PICK_M7_TRAVEL_WAIT_MS = 100; // M7下降后的实际运动等待
-constexpr uint32_t GROUND_PICK_BEFORE_GRIPPER_CLOSE_MS = 150; // 到达夹取高度后、闭爪前稳定
-constexpr uint32_t GROUND_PICK_AFTER_GRIPPER_CLOSE_MS = 100; // 闭爪后、M7抬升前等待
+constexpr uint32_t GROUND_PICK_M7_TRAVEL_WAIT_MS = ArmActionConfig::GroundPick::EXTRA_M7_TRAVEL_WAIT_MS; // M7下降后的实际运动等待
+constexpr uint32_t GROUND_PICK_BEFORE_GRIPPER_CLOSE_MS = ArmActionConfig::GroundPick::BEFORE_GRIPPER_CLOSE_MS; // 到达夹取高度后、闭爪前稳定
+constexpr uint32_t GROUND_PICK_AFTER_GRIPPER_CLOSE_MS = ArmActionConfig::GroundPick::AFTER_GRIPPER_CLOSE_MS; // 闭爪后、M7抬升前等待
 
 // -------------------- PutTest / 最终数字区的M7速度与加速度 --------------------
-constexpr uint16_t M7_DIGIT_SCAN_VELOCITY = 5000; // [实机必调] 下降到数字/颜色识别高度
-constexpr uint16_t M7_DIGIT_SCAN_ACCELERATION = 150;
-constexpr uint16_t M7_GROUND_PLACE_VELOCITY = 5000; // [实机必调] 下降到地面放料高度
+constexpr uint16_t M7_DIGIT_SCAN_VELOCITY = ArmActionConfig::DigitScan::M7_DOWN_VELOCITY; // [实机必调] 下降到数字/颜色识别高度
+constexpr uint16_t M7_DIGIT_SCAN_ACCELERATION = ArmActionConfig::DigitScan::M7_DOWN_ACCELERATION;
+constexpr uint16_t M7_GROUND_PLACE_VELOCITY = ArmActionConfig::GroundPlace::M7_DOWN_VELOCITY; // [实机必调] 下降到地面放料高度
 // 夹持物料下降到地面放料时降低加速度；比当前地面夹取加速度少200。
-constexpr uint16_t M7_GROUND_PLACE_ACCELERATION = 120;
-constexpr uint16_t M7_GROUND_PICK_VELOCITY = 5000; // [实机必调] 下降到地面夹取高度
-constexpr uint16_t M7_GROUND_PICK_ACCELERATION = 150;
+constexpr uint16_t M7_GROUND_PLACE_ACCELERATION = ArmActionConfig::GroundPlace::M7_DOWN_ACCELERATION;
+constexpr uint16_t M7_GROUND_PICK_VELOCITY = ArmActionConfig::GroundPick::M7_DOWN_VELOCITY; // [实机必调] 下降到地面夹取高度
+constexpr uint16_t M7_GROUND_PICK_ACCELERATION = ArmActionConfig::GroundPick::M7_DOWN_ACCELERATION;
 constexpr uint16_t M7_SELF_TEST_VELOCITY = 10000; // [实机必调] PutTest自检下降
 constexpr uint16_t M7_SELF_TEST_ACCELERATION = 100;
 
@@ -60,8 +60,8 @@ constexpr float PUT_SELF_TEST_M5_ANGLE = 50.0f; // [实机必调] M5转动量，
 constexpr float PUT_SELF_TEST_M6_POSITION = 40.0f; // [实机必调] ID6伸出量，30=3 mm
 constexpr float PUT_SELF_TEST_M7_POSITION = 100.0f; // [实机必调] ID7下降量，100=10 mm
 
-constexpr int8_t PUT_BASE_DIRECTION_SIGN = 1; // X越调越偏时改为-1
-constexpr int8_t PUT_HORIZONTAL_DIRECTION_SIGN = -1; // Y越调越偏时改为1
+constexpr int8_t PUT_BASE_DIRECTION_SIGN = ArmActionConfig::DigitScan::BASE_DIRECTION_SIGN; // X越调越偏时改为-1
+constexpr int8_t PUT_HORIZONTAL_DIRECTION_SIGN = ArmActionConfig::DigitScan::HORIZONTAL_DIRECTION_SIGN; // Y越调越偏时改为1
 
 constexpr float PUT_CAMERA_INITIAL_SCALE_MM = 262.0f;
 constexpr float PUT_CAMERA_ZERO_SCALE_MM = 20.0f;
@@ -536,6 +536,8 @@ bool alignExpectedDigit(uint8_t expectedDigit, RecordedPutPose &pose)
 
 bool locateDigit2Pose(RecordedPutPose &digit2Pose)
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::DigitScan::MOTION);
     // 整车可能已在行驶中降好M7；独立测试仍在这里下降到数字扫描高度。
     Serial.print("DIGIT 2 SEARCH: extend ID6 first, target(0.1mm)=");
     Serial.println(Config::PUT_HORIZONTAL_INITIAL_POSITION);
@@ -564,6 +566,8 @@ bool locateAllDigitPoses(
     RecordedPutPose poses[4],
     float sideM6Extension = Config::PUT_SIDE_M6_EXTENSION)
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::DigitScan::MOTION);
     if (!locateDigit2Pose(poses[2]))
     {
         return false;
@@ -607,8 +611,8 @@ void prepareArmForSafeRotation()
     if (fabsf(verticalCommandPosition - Config::VERTICAL_HIGH_POSITION) > 0.5f)
     {
         moveVertical(Config::VERTICAL_HIGH_POSITION,
-                     Config::M7_LIFT_VELOCITY,
-                     Config::M7_LIFT_ACCELERATION);
+                     activeActionMotion->m7LiftVelocity,
+                     activeActionMotion->m7LiftAcceleration);
     }
     if (fabsf(horizontalCommandPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {
@@ -647,14 +651,16 @@ void runArmSelfTest()
                  Config::M7_SELF_TEST_VELOCITY,
                  Config::M7_SELF_TEST_ACCELERATION);
     moveVertical(Config::VERTICAL_HIGH_POSITION,
-                 Config::M7_LIFT_VELOCITY,
-                 Config::M7_LIFT_ACCELERATION);
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
 
     Serial.println("=== PUT SELF TEST COMPLETE: M5/M6/M7 reset ===");
 }
 
 void takeMaterialFromStorage(uint8_t slotNumber)
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::StoragePick::MOTION);
     Serial.print("TAKE MATERIAL FROM STORAGE SLOT ");
     Serial.println(slotNumber);
 
@@ -664,6 +670,7 @@ void takeMaterialFromStorage(uint8_t slotNumber)
     prepareArmForSafeRotation();
     openPickGripper();
 
+    storageServo.setSpeed(ArmActionConfig::StoragePick::ID5_SPEED);
     storageServo.setRawAngle(storageSlotAngle(slotNumber));
     storageServo.wait();
     baseAxis.moveTo(storagePlaceM5Angle(slotNumber));
@@ -676,8 +683,8 @@ void takeMaterialFromStorage(uint8_t slotNumber)
 
     // 与PickStorage相同地抬高并复位M6/M5，但保持夹爪闭合以便搬运。
     moveVertical(Config::VERTICAL_HIGH_POSITION,
-                 Config::M7_LIFT_VELOCITY,
-                 Config::M7_LIFT_ACCELERATION);
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
     if (fabsf(horizontalCommandPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {
         moveHorizontal(Config::HORIZONTAL_RESET_POSITION);
@@ -690,14 +697,19 @@ void takeMaterialFromStorage(uint8_t slotNumber)
 
 void placeMaterialAtRecordedPose(const RecordedPutPose &pose)
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::GroundPlace::MOTION);
     Serial.print("PLACE MATERIAL AT RECORDED DIGIT ");
     Serial.println(pose.digit);
     // 从储料盘转向粗加工区/暂存区数字位前，先高位收回M6，再转M5。
     prepareArmForSafeRotation();
-    baseAxis.moveTo(pose.baseAngle);
-    if (fabsf(pose.horizontalPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
+    const uint8_t targetIndex = constrain(pose.digit, 1, 3) - 1;
+    baseAxis.moveTo(pose.baseAngle + ArmActionConfig::GroundPlace::M5_TARGET_OFFSETS_TENTH_DEG[targetIndex]);
+    const float horizontalTarget = pose.horizontalPosition +
+        ArmActionConfig::GroundPlace::M6_TARGET_OFFSETS_TENTH_MM[targetIndex];
+    if (fabsf(horizontalTarget - horizontalCommandPosition) > 0.5f)
     {
-        moveHorizontal(pose.horizontalPosition);
+        moveHorizontal(horizontalTarget);
     }
     // 放料必须回到最低高度，并在机械振动停止后才松开夹爪。
     moveVertical(Config::PUT_PLACE_POSITION,
@@ -710,7 +722,10 @@ void placeMaterialAtRecordedPose(const RecordedPutPose &pose)
     Serial.println(Config::PUT_PLACE_SETTLE_MS);
     delay(Config::PUT_PLACE_SETTLE_MS);
     Serial.println("PLACE: open gripper after settling");
-    gripper.openMax();
+    gripper.status = FSGP_STATUS_OPEN;
+    gripper.setAngle(ArmActionConfig::GroundPlace::GRIPPER_RELEASE_ANGLE_DEG,
+                     ArmActionConfig::GroundPlace::GRIPPER_RELEASE_TIME_MS,
+                     ArmActionConfig::GroundPlace::GRIPPER_RELEASE_POWER_MW);
     delay(phaseDelayMs(Config::PUT_RELEASE_SETTLE_MS));
     resetArmToHighZero();
 }

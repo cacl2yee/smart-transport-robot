@@ -41,12 +41,12 @@ constexpr uint8_t FILL_LIGHT_COMMAND_ON = 0x01;
 constexpr uint8_t FILL_LIGHT_COMMAND_OFF = 0x00;
 constexpr uint8_t FILL_LIGHT_COMMAND_TAIL = 0x5A;
 constexpr uint32_t FILL_LIGHT_ON_SETTLE_MS = 200; // [实机必调] 开灯后等待曝光稳定
-constexpr int DIGIT_SCAN_GRIPPER_OPEN_ANGLE = -90; // [实机必调] 仅数字识别时夹爪张开角度，单位：degree
+constexpr int DIGIT_SCAN_GRIPPER_OPEN_ANGLE = ArmActionConfig::DigitScan::GRIPPER_OPEN_ANGLE_DEG;
 constexpr float VISION_STORAGE_TRAY_ANGLE = 88.0f; // [实机必调] 数字/颜色识别时ID5储料盘避让角
 constexpr uint32_t VISION_STORAGE_TRAY_SETTLE_MS = 0; // 储料盘转到视觉避让角后的停稳时间
-constexpr float TEMP_COLOR_CENTER_TOLERANCE_PX = 3.0f; // [实机必调] 第二次暂存区颜色圆心误差
-constexpr uint8_t TEMP_COLOR_STABLE_FRAME_COUNT = 4; // 连续居中帧数
-constexpr uint32_t TEMP_COLOR_ALIGN_TIMEOUT_MS = 15000; // 单个颜色校准超时
+constexpr float TEMP_COLOR_CENTER_TOLERANCE_PX = ArmActionConfig::TemporaryScan::CENTER_TOLERANCE_PX;
+constexpr uint8_t TEMP_COLOR_STABLE_FRAME_COUNT = ArmActionConfig::TemporaryScan::STABLE_FRAME_COUNT;
+constexpr uint32_t TEMP_COLOR_ALIGN_TIMEOUT_MS = ArmActionConfig::TemporaryScan::ALIGN_TIMEOUT_MS;
 constexpr uint8_t TEMPORARY_COUPLING_DIGIT = 2; // 第二轮暂存区只识别中间环物料圆心
 bool finalArmInitialized = false;
 RecordedPutPose firstCoarsePoses[4];
@@ -344,9 +344,9 @@ void openGripperForDigitScan()
     Serial.print("DIGIT SCAN GRIPPER ANGLE=");
     Serial.println(DIGIT_SCAN_GRIPPER_OPEN_ANGLE);
     gripper.setAngle(DIGIT_SCAN_GRIPPER_OPEN_ANGLE,
-                     phaseDelayMs(Config::GRIPPER_CLOSE_TIME_MS),
-                     Config::GRIPPER_MAX_POWER_MW);
-    delay(phaseDelayMs(Config::GRIPPER_SETTLE_MS));
+                     phaseDelayMs(ArmActionConfig::DigitScan::GRIPPER_OPEN_TIME_MS),
+                     ArmActionConfig::DigitScan::GRIPPER_OPEN_POWER_MW);
+    delay(phaseDelayMs(ArmActionConfig::DigitScan::GRIPPER_OPEN_SETTLE_MS));
 }
 
 void applyTemporaryColorCorrection(const TemporaryColorFrame &frame,
@@ -363,11 +363,11 @@ void applyTemporaryColorCorrection(const TemporaryColorFrame &frame,
          Config::PUT_CAMERA_ZERO_SCALE_MM) /
         Config::PUT_CAMERA_IMAGE_HEIGHT_PX;
     const float tangentialCorrection =
-        frame.dx * scale * 10.0f * Config::PUT_VISION_X_GAIN *
-        Config::PUT_BASE_DIRECTION_SIGN;
+        frame.dx * scale * 10.0f * ArmActionConfig::TemporaryScan::VISION_X_GAIN *
+        ArmActionConfig::TemporaryScan::BASE_DIRECTION_SIGN;
     const float radialCorrection =
-        frame.dy * scale * 10.0f * Config::PUT_VISION_Y_GAIN *
-        Config::PUT_HORIZONTAL_DIRECTION_SIGN;
+        frame.dy * scale * 10.0f * ArmActionConfig::TemporaryScan::VISION_Y_GAIN *
+        ArmActionConfig::TemporaryScan::HORIZONTAL_DIRECTION_SIGN;
     const float horizontalTarget = std::clamp(
         horizontalCommandPosition + radialCorrection,
         Config::HORIZONTAL_MIN_POSITION,
@@ -386,13 +386,15 @@ void applyTemporaryColorCorrection(const TemporaryColorFrame &frame,
     Serial.println(horizontalTarget, 3);
     baseAxis.moveTo(baseAxis.position() + angleCorrection);
     moveHorizontal(horizontalTarget);
-    delay(phaseDelayMs(Config::PUT_VISION_SETTLE_MS));
+    delay(phaseDelayMs(ArmActionConfig::TemporaryScan::VISION_SETTLE_MS));
 }
 
 bool alignTemporaryMaterialCenter(RecordedPutPose &pose,
                                   float scanPosition,
                                   bool keepPreparedScanPose = false)
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::TemporaryScan::MOTION);
     Serial.print("TEMP CENTER PREPOSITION: M5/M6/ID7=");
     Serial.print(pose.baseAngle);
     Serial.print('/');
@@ -413,8 +415,8 @@ bool alignTemporaryMaterialCenter(RecordedPutPose &pose,
     if (fabsf(verticalCommandPosition - scanPosition) > 0.5f)
     {
         moveVertical(scanPosition,
-                     Config::M7_DIGIT_SCAN_VELOCITY,
-                     Config::M7_DIGIT_SCAN_ACCELERATION);
+                     ArmActionConfig::TemporaryScan::M7_DOWN_VELOCITY,
+                     ArmActionConfig::TemporaryScan::M7_DOWN_ACCELERATION);
     }
 
     // 本批只对准2号环物料一次，先清除途中积累的旧帧。
@@ -462,7 +464,7 @@ bool alignTemporaryMaterialCenter(RecordedPutPose &pose,
 
         stableFrames = 0;
         const float materialHeightTenthMm =
-            std::max(Config::PUT_LOWEST_POSITION - scanPosition, 0.0f);
+            std::max(ArmActionConfig::TemporaryScan::GROUND_REFERENCE_POSITION_TENTH_MM - scanPosition, 0.0f);
         applyTemporaryColorCorrection(frame, materialHeightTenthMm);
         temporaryColorReceiver.discard();
     }
@@ -473,6 +475,8 @@ bool alignTemporaryMaterialCenter(RecordedPutPose &pose,
 
 void takeMaterialFromRecordedDigit(const RecordedPutPose &pose)
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::GroundPick::MOTION);
     Serial.print("PICK BACK FROM DIGIT ");
     Serial.println(pose.digit);
 
@@ -480,36 +484,45 @@ void takeMaterialFromRecordedDigit(const RecordedPutPose &pose)
     // 随后从当前位置直接转向已记录的地面物料坐标。
     prepareArmForSafeRotation();
 
-    // 严格使用PickStorageTest的取料张开角度和夹取时序。
-    openPickGripper();
-    baseAxis.moveTo(pose.baseAngle);
+    // 地面夹取使用自己的夹爪参数，不再复用储料盘夹取参数。
+    gripper.setAngle(ArmActionConfig::GroundPick::GRIPPER_OPEN_ANGLE_DEG,
+                     phaseDelayMs(ArmActionConfig::GroundPick::GRIPPER_OPEN_TIME_MS),
+                     ArmActionConfig::GroundPick::GRIPPER_OPEN_POWER_MW);
+    delay(phaseDelayMs(ArmActionConfig::GroundPick::GRIPPER_OPEN_SETTLE_MS));
+    const uint8_t targetIndex = constrain(pose.digit, 1, 3) - 1;
+    baseAxis.moveTo(pose.baseAngle + ArmActionConfig::GroundPick::M5_TARGET_OFFSETS_TENTH_DEG[targetIndex]);
     // 从地面夹取：先到数字识别高度，再调整M6，最后下降到夹取高度。
-    moveVertical(Config::PUT_LOWEST_POSITION,
-                 Config::M7_DIGIT_SCAN_VELOCITY,
-                 Config::M7_DIGIT_SCAN_ACCELERATION);
-    moveHorizontal(pose.horizontalPosition);
-    moveVertical(Config::PUT_PLACE_POSITION,
-                 Config::M7_GROUND_PICK_VELOCITY,
-                 Config::M7_GROUND_PICK_ACCELERATION);
-    delay(Config::GROUND_PICK_M7_TRAVEL_WAIT_MS);
-    delay(Config::GROUND_PICK_BEFORE_GRIPPER_CLOSE_MS);
+    moveVertical(ArmActionConfig::GroundPick::M7_APPROACH_POSITION_TENTH_MM,
+                 ArmActionConfig::GroundPick::M7_APPROACH_VELOCITY,
+                 ArmActionConfig::GroundPick::M7_APPROACH_ACCELERATION);
+    moveHorizontal(pose.horizontalPosition + ArmActionConfig::GroundPick::M6_TARGET_OFFSETS_TENTH_MM[targetIndex]);
+    moveVertical(ArmActionConfig::GroundPick::M7_POSITION_TENTH_MM,
+                 ArmActionConfig::GroundPick::M7_DOWN_VELOCITY,
+                 ArmActionConfig::GroundPick::M7_DOWN_ACCELERATION);
+    delay(ArmActionConfig::GroundPick::EXTRA_M7_TRAVEL_WAIT_MS);
+    delay(ArmActionConfig::GroundPick::BEFORE_GRIPPER_CLOSE_MS);
     Serial.println("GROUND PICK: close gripper");
-    gripper.setAngle(Config::GRIPPER_CLOSE_ANGLE,
-                     phaseDelayMs(Config::GRIPPER_CLOSE_TIME_MS),
-                     Config::GRIPPER_MAX_POWER_MW);
-    delay(phaseDelayMs(Config::GROUND_PICK_AFTER_GRIPPER_CLOSE_MS));
-    // 夹起后不执行机械臂完整复位。调用方紧接着执行储料盘回存，
-    // 由placeMaterialBackIntoStorage()先升高M7并收回M6，再转动ID5和M5。
+    gripper.setAngle(ArmActionConfig::GroundPick::GRIPPER_CLOSE_ANGLE_DEG,
+                     phaseDelayMs(ArmActionConfig::GroundPick::GRIPPER_CLOSE_TIME_MS),
+                     ArmActionConfig::GroundPick::GRIPPER_CLOSE_POWER_MW);
+    delay(phaseDelayMs(ArmActionConfig::GroundPick::AFTER_GRIPPER_CLOSE_MS));
+    // 原本由紧接着的回存函数抬高；现在在此执行同一次抬高，速度归地面夹取管理。
+    moveVertical(Config::VERTICAL_HIGH_POSITION,
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
 }
 
 void takeMaterialFromStorageContinuous(uint8_t slotNumber)
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::StoragePick::MOTION);
     slotNumber = constrain(slotNumber, 1, Config::STORAGE_SLOT_COUNT);
     Serial.print("CONTINUOUS TAKE FROM STORAGE SLOT ");
     Serial.println(slotNumber);
     // 粗加工区和暂存区取料统一时序：M7高位 -> M6收回 -> ID5转盘 -> M5转向。
     prepareArmForSafeRotation();
     openPickGripper();
+    storageServo.setSpeed(ArmActionConfig::StoragePick::ID5_SPEED);
     storageServo.setRawAngle(storageSlotAngle(slotNumber));
     storageServo.wait();
     baseAxis.moveTo(storagePlaceM5Angle(slotNumber));
@@ -520,65 +533,81 @@ void takeMaterialFromStorageContinuous(uint8_t slotNumber)
     delay(Config::PICK_GRAB_SETTLE_MS);
     closeGripper();
     moveVertical(Config::VERTICAL_HIGH_POSITION,
-                 Config::M7_LIFT_VELOCITY,
-                 Config::M7_LIFT_ACCELERATION);
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
 }
 
 void placeMaterialBackIntoStorage(uint8_t slotNumber)
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::GroundToStorage::MOTION);
     slotNumber = constrain(slotNumber, 1, Config::STORAGE_SLOT_COUNT);
     Serial.print("RETURN MATERIAL TO STORAGE SLOT ");
     Serial.println(slotNumber);
 
     // 从粗加工区/暂存区回存前，先高位收M6，再转动储料盘和M5。
     prepareArmForSafeRotation();
-    storageServo.setRawAngle(storageSlotAngle(slotNumber));
+    storageServo.setSpeed(ArmActionConfig::GroundToStorage::ID5_SPEED);
+    storageServo.setRawAngle(ArmActionConfig::GroundToStorage::ID5_SLOT_ANGLES_DEG[slotNumber - 1]);
     storageServo.wait();
-    baseAxis.moveTo(storagePlaceM5Angle(slotNumber));
-    if (fabsf(storagePlaceM6Position(slotNumber) -
+    baseAxis.moveTo(ArmActionConfig::GroundToStorage::M5_SLOT_ANGLES_TENTH_DEG[slotNumber - 1]);
+    const float horizontalTarget = ArmActionConfig::GroundToStorage::M6_SLOT_POSITIONS_TENTH_MM[slotNumber - 1];
+    if (fabsf(horizontalTarget -
               horizontalCommandPosition) > 0.5f)
     {
-        moveHorizontal(storagePlaceM6Position(slotNumber));
+        moveHorizontal(horizontalTarget);
     }
-    moveVertical(Config::PICK_VERTICAL_GRAB_POSITION,
-                 Config::M7_STORAGE_PLACE_VELOCITY,
-                 Config::M7_STORAGE_PLACE_ACCELERATION);
-    delay(Config::PICK_GRAB_SETTLE_MS);
-    openPickGripper();
+    moveVertical(ArmActionConfig::GroundToStorage::M7_POSITION_TENTH_MM,
+                 ArmActionConfig::GroundToStorage::M7_DOWN_VELOCITY,
+                 ArmActionConfig::GroundToStorage::M7_DOWN_ACCELERATION);
+    delay(ArmActionConfig::GroundToStorage::BEFORE_RELEASE_MS);
+    gripper.setAngle(ArmActionConfig::GroundToStorage::GRIPPER_RELEASE_ANGLE_DEG,
+                     phaseDelayMs(ArmActionConfig::GroundToStorage::GRIPPER_RELEASE_TIME_MS),
+                     ArmActionConfig::GroundToStorage::GRIPPER_RELEASE_POWER_MW);
+    delay(phaseDelayMs(ArmActionConfig::GroundToStorage::AFTER_RELEASE_MS));
     // 中间动作只抬升M7；三件全部完成后统一复位。
     moveVertical(Config::VERTICAL_HIGH_POSITION,
-                 Config::M7_LIFT_VELOCITY,
-                 Config::M7_LIFT_ACCELERATION);
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
 }
 
-void placeMaterialAtDepth(const RecordedPutPose &pose, float placeDepth)
+void placeMaterialAtDepth(const RecordedPutPose &pose, float placeDepth,
+                          const ArmActionConfig::GroundPlaceProfile &profile)
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        *profile.motion);
     Serial.print("PLACE MATERIAL AT RECORDED DIGIT/DEPTH=");
     Serial.print(pose.digit);
     Serial.print('/');
     Serial.println(placeDepth);
     // 从储料盘转向粗加工区/暂存区数字位前，先高位收回M6，再转M5。
     prepareArmForSafeRotation();
-    baseAxis.moveTo(pose.baseAngle);
-    if (fabsf(pose.horizontalPosition - horizontalCommandPosition) > 0.5f)
+    const uint8_t targetIndex = constrain(pose.digit, 1, 3) - 1;
+    baseAxis.moveTo(pose.baseAngle + profile.m5Offsets[targetIndex]);
+    const float horizontalTarget = pose.horizontalPosition + profile.m6Offsets[targetIndex];
+    if (fabsf(horizontalTarget - horizontalCommandPosition) > 0.5f)
     {
-        moveHorizontal(pose.horizontalPosition);
+        moveHorizontal(horizontalTarget);
     }
     moveVertical(placeDepth,
-                 Config::M7_GROUND_PLACE_VELOCITY,
-                 Config::M7_GROUND_PLACE_ACCELERATION);
-    delay(Config::PUT_PLACE_EXTRA_WAIT_MS);
-    delay(Config::PUT_PLACE_SETTLE_MS);
-    gripper.openMax();
-    delay(phaseDelayMs(Config::PUT_RELEASE_SETTLE_MS));
+                 profile.velocity,
+                 profile.acceleration);
+    delay(profile.extraWaitMs);
+    delay(profile.settleMs);
+    gripper.status = FSGP_STATUS_OPEN;
+    gripper.setAngle(profile.releaseAngle, profile.releaseTimeMs, profile.releasePowerMw);
+    delay(phaseDelayMs(profile.releaseSettleMs));
     // 中间动作只抬升M7，下一件从当前M5/M6坐标直接转移。
     moveVertical(Config::VERTICAL_HIGH_POSITION,
-                 Config::M7_LIFT_VELOCITY,
-                 Config::M7_LIFT_ACCELERATION);
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
 }
 // 只由主循环的机械臂service调用；运动等待均分帧处理，不阻塞底盘出脉冲。
 void serviceDigitAreaTravel()
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        travelReuseTemporaryCoordinates ? ArmActionConfig::TemporaryScan::MOTION
+                                       : ArmActionConfig::DigitScan::MOTION);
     switch (digitAreaTravelState)
     {
     case DigitAreaTravelState::WaitingForReset:
@@ -614,9 +643,11 @@ void serviceDigitAreaTravel()
         Serial.print("TRAVEL SCAN: lower M7 while chassis travels, target(0.1mm)=");
         Serial.println(travelScanPosition);
         startVerticalMove(travelScanPosition,
-                          Config::M7_DIGIT_SCAN_VELOCITY,
-                          Config::M7_DIGIT_SCAN_ACCELERATION);
-        travelScanReadyAt = millis() + phaseDelayMs(Config::VERTICAL_SETTLE_MS);
+                          travelReuseTemporaryCoordinates ? ArmActionConfig::TemporaryScan::M7_DOWN_VELOCITY
+                                                         : ArmActionConfig::DigitScan::M7_DOWN_VELOCITY,
+                          travelReuseTemporaryCoordinates ? ArmActionConfig::TemporaryScan::M7_DOWN_ACCELERATION
+                                                         : ArmActionConfig::DigitScan::M7_DOWN_ACCELERATION);
+        travelScanReadyAt = millis() + phaseDelayMs(activeActionMotion->m7SettleMs);
         digitAreaTravelState = DigitAreaTravelState::Lowering;
         return;
 
@@ -688,7 +719,9 @@ void FinalTask_BeginDigitAreaTravel(bool reuseTemporaryCoordinates,
     }
     travelReuseTemporaryCoordinates = reuseTemporaryCoordinates;
     travelScanPosition = scanPosition >= 0.0f
-                             ? scanPosition : Config::PUT_LOWEST_POSITION;
+        ? scanPosition
+        : (reuseTemporaryCoordinates ? ArmActionConfig::TemporaryScan::M7_POSITION_TENTH_MM
+                                    : ArmActionConfig::DigitScan::M7_POSITION_TENTH_MM);
     digitAreaPreparedOnArrival = false;
     digitAreaTravelState = DigitAreaTravelState::WaitingForReset;
     Serial.println("TRAVEL SCAN: queued after area reset");
@@ -975,10 +1008,13 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
     }
 
     // 两个位置分别取值；普通粗加工/第一批暂存继续使用原始默认位置。
+    const ArmActionConfig::GroundPlaceProfile &placeProfile = reuseTemporaryCoordinates
+        ? ArmActionConfig::TemporaryStack::PROFILE
+        : (pickBack ? ArmActionConfig::GroundPlace::PROFILE : ArmActionConfig::TemporaryPlace::PROFILE);
     const float placeDepth = placePosition >= 0.0f
-                                 ? placePosition : Config::PUT_PLACE_POSITION;
+                                 ? placePosition : placeProfile.position;
     const float temporaryColorScanPosition = scanPosition >= 0.0f
-                                 ? scanPosition : Config::PUT_LOWEST_POSITION;
+                                 ? scanPosition : ArmActionConfig::TemporaryScan::M7_POSITION_TENTH_MM;
     const bool keepPreparedTemporaryPose =
         digitAreaTravelState == DigitAreaTravelState::Ready &&
         travelReuseTemporaryCoordinates && reuseTemporaryCoordinates &&
@@ -1029,6 +1065,8 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
     }
     else
     {
+        ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+            ArmActionConfig::DigitScan::MOTION);
         digitReceiver.initialize();
         // 只在识别数字期间张到-90度，减少夹爪对相机视野的遮挡。
         openGripperForDigitScan();
@@ -1069,6 +1107,14 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
             for (uint8_t digit = 1; digit <= 3; ++digit)
             {
                 firstTemporaryPoses[digit] = poses[digit];
+                // 保存实际第一层放置的平面目标，包含该动作独立的校准偏移。
+                // 第二轮只识别2号环时，另外两件仍须按实际第一层布局耦合。
+                firstTemporaryPoses[digit].baseAngle = std::clamp(
+                    poses[digit].baseAngle + placeProfile.m5Offsets[digit - 1],
+                    Config::BASE_MIN_ANGLE, Config::BASE_MAX_ANGLE);
+                firstTemporaryPoses[digit].horizontalPosition = std::clamp(
+                    poses[digit].horizontalPosition + placeProfile.m6Offsets[digit - 1],
+                    Config::HORIZONTAL_MIN_POSITION, Config::HORIZONTAL_MAX_POSITION);
             }
             firstTemporaryPosesValid = true;
             Serial.println("TEMP BATCH 1: digit coordinates saved");
@@ -1086,7 +1132,7 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
         const uint8_t digit = constrain(targetDigits[i], 1, 3);
         takeMaterialFromStorageContinuous(slot);
         storageTrayAtVisionAngle = false;
-        placeMaterialAtDepth(poses[digit], placeDepth);
+        placeMaterialAtDepth(poses[digit], placeDepth, placeProfile);
     }
 
     if (pickBack)
