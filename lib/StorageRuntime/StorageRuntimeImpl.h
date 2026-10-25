@@ -16,7 +16,7 @@ constexpr int GRIPPER_OPEN_ANGLE = -30;
 constexpr int GRIPPER_CLOSE_ANGLE = 48;
 constexpr int GRIPPER_OPEN_MAX_ANGLE = -80;
 constexpr int STORAGE_RELEASE_ANGLE =
-    ArmConfig::StorageReturn::GRIPPER_RELEASE_ANGLE_DEG;
+    ArmActionConfig::StoragePlaceTest::GRIPPER_RELEASE_ANGLE_DEG;
 constexpr uint16_t GRIPPER_MAX_POWER_MW = 400;
 constexpr uint16_t GRIPPER_CLOSE_TIME_MS = 300;
 constexpr uint32_t GRIPPER_TO_MOVE_DELAY_MS = 90;
@@ -24,64 +24,64 @@ constexpr uint32_t GRIPPER_SETTLE_MS = 200;
 
 #ifdef PICK_STORAGE_TEST
 constexpr uint32_t PICK_GRAB_SETTLE_MS =
-    ArmConfig::StorageReturn::PLACE_ARRIVAL_SETTLE_MS;
+    ArmActionConfig::StoragePick::BEFORE_GRIPPER_CLOSE_MS;
 // [实机必调] PickStorageTest专用参数，不影响StorageTest。
-constexpr int PICK_GRIPPER_OPEN_ANGLE = -42;         // 取料前及复位后的夹爪张开角度，单位度
+constexpr int PICK_GRIPPER_OPEN_ANGLE = ArmActionConfig::StoragePick::GRIPPER_OPEN_ANGLE_DEG;         // 取料前及复位后的夹爪张开角度，单位度
 static_assert(PICK_GRIPPER_OPEN_ANGLE >= -180 &&
                   PICK_GRIPPER_OPEN_ANGLE <= 180,
               "PICK_GRIPPER_OPEN_ANGLE must use degrees (-180..180)");
 constexpr float PICK_VERTICAL_GRAB_POSITION =
-    ArmConfig::StorageReturn::M7_PLACE_POSITION_TENTH_MM;
+    ArmActionConfig::StoragePick::M7_POSITION_TENTH_MM;
 #endif
 
-constexpr uint8_t STORAGE_SLOT_COUNT = ArmConfig::StorageReturn::SLOT_COUNT;
+constexpr uint8_t STORAGE_SLOT_COUNT = ArmConfig::STORAGE_SLOT_COUNT;
 static constexpr const float (&STORAGE_SERVO_ANGLES)[STORAGE_SLOT_COUNT] =
-    ArmConfig::StorageReturn::ID5_SLOT_ANGLES_DEG;
+    ArmActionConfig::StoragePick::ID5_SLOT_ANGLES_DEG;
 constexpr float STORAGE_INITIAL_ANGLE = -91.0f; // [实机必调] 上电及每次测试结束后的储料盘复位角度
 constexpr uint16_t STORAGE_SERVO_SPEED = 400;
 constexpr uint32_t STORAGE_SETTLE_MS = 200;
 constexpr uint32_t STORAGE_RESET_SETTLE_MS = 500; // 功能区出口复位等待，禁止wait()长期阻塞
 
-// 只需修改下面6个参数，即可分别调节1/2/3号盘的M5、M6放料坐标。
+// 这些兼容名称只供储料盘夹取；放盘函数读取自己独立的动作配置。
 static constexpr const float (&STORAGE_PLACE_M5_ANGLES)[STORAGE_SLOT_COUNT] =
-    ArmConfig::StorageReturn::M5_SLOT_ANGLES_TENTH_DEG;
+    ArmActionConfig::StoragePick::M5_SLOT_ANGLES_TENTH_DEG;
 static constexpr const float (&STORAGE_PLACE_M6_POSITIONS)[STORAGE_SLOT_COUNT] =
-    ArmConfig::StorageReturn::M6_SLOT_POSITIONS_TENTH_MM;
+    ArmActionConfig::StoragePick::M6_SLOT_POSITIONS_TENTH_MM;
 
 constexpr float VERTICAL_HIGH_POSITION = 0.0f;
-// StorageTest、原料区放盘和粗加工区回存使用同一个M7入盘高度。
+// 独立StorageTest的放置高度；与储料盘夹取及整车两条入盘路径无关。
 constexpr float VERTICAL_PLACE_POSITION =
-    ArmConfig::StorageReturn::M7_PLACE_POSITION_TENTH_MM;
+    ArmActionConfig::StoragePlaceTest::M7_POSITION_TENTH_MM;
 constexpr float HORIZONTAL_RESET_POSITION = 0.0f;
 constexpr float HORIZONTAL_MIN_POSITION =
     ArmConfig::M6_MIN_POSITION_TENTH_MM;
 constexpr float HORIZONTAL_MAX_POSITION = 1500.0f;
-// 到达储料盘放料位置后、松爪前的额外稳定时间；当前统一为100 ms。
+// 独立StorageTest到达放料位置后的等待。
 constexpr uint32_t PLACE_ARRIVAL_SETTLE_MS =
-    ArmConfig::StorageReturn::PLACE_ARRIVAL_SETTLE_MS;
+    ArmActionConfig::StoragePlaceTest::BEFORE_RELEASE_MS;
 
-constexpr float TEST_TIME_COEFFICIENT = 0.7f;
+constexpr float TEST_TIME_COEFFICIENT = ArmActionConfig::Reset::TIME_COEFFICIENT;
 // -------------------- M7各动作独立速度/加速度 --------------------
 // 速度越大运行越快；加速度越大启停越急。TTL加速度为uint8_t，最大值255。
 constexpr uint16_t M7_STORAGE_PLACE_VELOCITY =
-    ArmConfig::StorageReturn::M7_PLACE_VELOCITY;
-constexpr uint8_t M7_STORAGE_PLACE_ACCELERATION =
-    ArmConfig::StorageReturn::M7_PLACE_ACCELERATION;
-constexpr uint16_t M7_STORAGE_PICK_VELOCITY = 20000; // [实机必调] 下降到储料盘夹取高度
-constexpr uint16_t M7_STORAGE_PICK_ACCELERATION = 250;
-constexpr uint16_t M7_LIFT_VELOCITY = 10000; // [实机必调] 抬升到高位及M7复位
-constexpr uint16_t M7_LIFT_ACCELERATION = 200;
+    ArmActionConfig::StoragePlaceTest::M7_DOWN_VELOCITY;
+constexpr uint16_t M7_STORAGE_PLACE_ACCELERATION =
+    ArmActionConfig::StoragePlaceTest::M7_DOWN_ACCELERATION;
+constexpr uint16_t M7_STORAGE_PICK_VELOCITY = ArmActionConfig::StoragePick::M7_DOWN_VELOCITY; // [实机必调] 下降到储料盘夹取高度
+constexpr uint16_t M7_STORAGE_PICK_ACCELERATION = ArmActionConfig::StoragePick::M7_DOWN_ACCELERATION;
+constexpr uint16_t M7_LIFT_VELOCITY = ArmActionConfig::Reset::M7_LIFT_VELOCITY; // [实机必调] 抬升到高位及M7复位
+constexpr uint16_t M7_LIFT_ACCELERATION = ArmActionConfig::Reset::M7_LIFT_ACCELERATION;
 constexpr uint8_t VERTICAL_POSITIVE_DIRECTION = 0;
-constexpr uint32_t VERTICAL_SETTLE_MS = 500;
-constexpr uint16_t HORIZONTAL_VELOCITY = 2000;
-constexpr uint8_t HORIZONTAL_ACCELERATION = 100;
+constexpr uint32_t VERTICAL_SETTLE_MS = ArmActionConfig::Reset::M7_SETTLE_MS;
+constexpr uint16_t HORIZONTAL_VELOCITY = ArmActionConfig::Reset::M6_VELOCITY;
+constexpr uint16_t HORIZONTAL_ACCELERATION = ArmActionConfig::Reset::M6_ACCELERATION;
 constexpr uint8_t HORIZONTAL_POSITIVE_DIRECTION = 0;
-constexpr uint32_t HORIZONTAL_SETTLE_MS = 500;
+constexpr uint32_t HORIZONTAL_SETTLE_MS = ArmActionConfig::Reset::M6_SETTLE_MS;
 
 constexpr float BASE_MIN_ANGLE = -1800.0f;
 constexpr float BASE_MAX_ANGLE = 3450.0f;
-constexpr float BASE_MAX_SPEED = 120000.0f;
-constexpr float BASE_ACCELERATION = 100000.0f;
+constexpr float BASE_MAX_SPEED = ArmActionConfig::Reset::M5_MAX_SPEED_PPS;
+constexpr float BASE_ACCELERATION = ArmActionConfig::Reset::M5_ACCELERATION_PPS2;
 constexpr float BASE_MOTOR_STEPS = 200.0f;
 constexpr float BASE_MICROSTEPS = 16.0f;
 constexpr float BASE_GEAR_RATIO = 5.0f;
@@ -147,23 +147,26 @@ bool rawButton = HIGH;
 bool stableButton = HIGH;
 uint32_t buttonChangedAt = 0;
 
+const ArmActionConfig::Motion *activeActionMotion = &ArmActionConfig::Reset::MOTION;
+float activeTimeCoefficient = ArmActionConfig::Reset::TIME_COEFFICIENT;
+
 uint32_t phaseDelayMs(uint32_t baseMs)
 {
     return std::max<uint32_t>(
-        1, lroundf(baseMs * Config::TEST_TIME_COEFFICIENT));
+        1, lroundf(baseMs * activeTimeCoefficient));
 }
 
 uint16_t phaseVelocity(uint16_t baseVelocity)
 {
     return static_cast<uint16_t>(std::clamp(
-        lroundf(baseVelocity / Config::TEST_TIME_COEFFICIENT), 1L, 60000L));
+        lroundf(baseVelocity / activeTimeCoefficient), 1L, 60000L));
 }
 
 uint8_t phaseAcceleration(uint16_t baseAcceleration)
 {
     const float scaled = baseAcceleration /
-                         (Config::TEST_TIME_COEFFICIENT *
-                          Config::TEST_TIME_COEFFICIENT);
+                         (activeTimeCoefficient *
+                          activeTimeCoefficient);
     return static_cast<uint8_t>(std::clamp(lroundf(scaled), 1L, 255L));
 }
 
@@ -182,8 +185,8 @@ public:
         stepper.setEnablePin(Config::BASE_ENABLE_PIN);
         stepper.setPinsInverted(false, false, true);
         stepper.setMinPulseWidth(3);
-        stepper.setMaxSpeed(Config::BASE_MAX_SPEED);
-        stepper.setAcceleration(Config::BASE_ACCELERATION);
+        stepper.setMaxSpeed(activeActionMotion->m5MaxSpeed);
+        stepper.setAcceleration(activeActionMotion->m5Acceleration);
         stepper.setCurrentPosition(0);
         stepper.enableOutputs();
         currentAngle = 0.0f;
@@ -203,11 +206,11 @@ public:
                                  Config::BASE_MIN_ANGLE,
                                  Config::BASE_MAX_ANGLE);
         stepper.setMaxSpeed(std::min(
-            Config::BASE_MAX_SPEED / Config::TEST_TIME_COEFFICIENT,
+            activeActionMotion->m5MaxSpeed / activeTimeCoefficient,
             60000.0f));
         stepper.setAcceleration(std::min(
-            Config::BASE_ACCELERATION /
-                (Config::TEST_TIME_COEFFICIENT * Config::TEST_TIME_COEFFICIENT),
+            activeActionMotion->m5Acceleration /
+                (activeTimeCoefficient * activeTimeCoefficient),
             60000.0f));
         const long targetPulses = lroundf(
             targetAngle * Config::BASE_PULSES_PER_TENTH_DEGREE);
@@ -315,11 +318,11 @@ void moveHorizontal(float target)
     clearTtlReceiveBuffer();
     ttlProtocol.Emm_V5_Pos_Control(Config::HORIZONTAL_ID,
                                    direction,
-                                   phaseVelocity(Config::HORIZONTAL_VELOCITY),
-                                   phaseAcceleration(Config::HORIZONTAL_ACCELERATION),
+                                   phaseVelocity(activeActionMotion->m6Velocity),
+                                   phaseAcceleration(activeActionMotion->m6Acceleration),
                                    pulses, true, false);
     ttlSerial.flush();
-    delay(phaseDelayMs(Config::HORIZONTAL_SETTLE_MS));
+    delay(phaseDelayMs(activeActionMotion->m6SettleMs));
     clearTtlReceiveBuffer();
     horizontalCommandPosition = target;
 }
@@ -339,8 +342,8 @@ void startHorizontalMove(float target)
     clearTtlReceiveBuffer();
     ttlProtocol.Emm_V5_Pos_Control(Config::HORIZONTAL_ID,
                                    direction,
-                                   phaseVelocity(Config::HORIZONTAL_VELOCITY),
-                                   phaseAcceleration(Config::HORIZONTAL_ACCELERATION),
+                                   phaseVelocity(activeActionMotion->m6Velocity),
+                                   phaseAcceleration(activeActionMotion->m6Acceleration),
                                    pulses, true, false);
     ttlSerial.flush();
     horizontalCommandPosition = target;
@@ -381,7 +384,7 @@ void moveVertical(float target, uint16_t velocity, uint16_t acceleration)
                                    phaseAcceleration(acceleration),
                                    pulses, true, false);
     ttlSerial.flush();
-    delay(phaseDelayMs(Config::VERTICAL_SETTLE_MS));
+    delay(phaseDelayMs(activeActionMotion->m7SettleMs));
     clearTtlReceiveBuffer();
     verticalCommandPosition = target;
 }
@@ -407,10 +410,10 @@ float storagePlaceM6Position(uint8_t slotNumber)
 void closeGripper()
 {
     Serial.println("GRIPPER: close after PB9 press");
-    gripper.setAngle(Config::GRIPPER_CLOSE_ANGLE,
-                     phaseDelayMs(Config::GRIPPER_CLOSE_TIME_MS),
-                     Config::GRIPPER_MAX_POWER_MW);
-    delay(phaseDelayMs(Config::GRIPPER_TO_MOVE_DELAY_MS));
+    gripper.setAngle(ArmActionConfig::StoragePick::GRIPPER_CLOSE_ANGLE_DEG,
+                     phaseDelayMs(ArmActionConfig::StoragePick::GRIPPER_CLOSE_TIME_MS),
+                     ArmActionConfig::StoragePick::GRIPPER_CLOSE_POWER_MW);
+    delay(phaseDelayMs(ArmActionConfig::StoragePick::AFTER_GRIPPER_CLOSE_MS));
 }
 
 #ifdef PICK_STORAGE_TEST
@@ -419,9 +422,9 @@ void openPickGripper()
     Serial.print("GRIPPER: open to angle=");
     Serial.println(Config::PICK_GRIPPER_OPEN_ANGLE);
     gripper.setAngle(Config::PICK_GRIPPER_OPEN_ANGLE,
-                     phaseDelayMs(Config::GRIPPER_CLOSE_TIME_MS),
-                     Config::GRIPPER_MAX_POWER_MW);
-    delay(phaseDelayMs(Config::GRIPPER_SETTLE_MS));
+                     phaseDelayMs(ArmActionConfig::StoragePick::GRIPPER_OPEN_TIME_MS),
+                     ArmActionConfig::StoragePick::GRIPPER_OPEN_POWER_MW);
+    delay(phaseDelayMs(ArmActionConfig::StoragePick::GRIPPER_OPEN_SETTLE_MS));
 }
 #endif
 
@@ -433,12 +436,12 @@ bool initializeHardware()
     ttlProtocol.init(&ttlSerial, Config::SERIAL_BAUDRATE);
     verticalStepper.init();
     horizontalStepper.init();
-    verticalStepper.set(Config::M7_LIFT_VELOCITY,
-                        phaseAcceleration(Config::M7_LIFT_ACCELERATION),
+    verticalStepper.set(activeActionMotion->m7LiftVelocity,
+                        phaseAcceleration(activeActionMotion->m7LiftAcceleration),
                         Config::VERTICAL_POSITIVE_DIRECTION,
                         LEAD_SCREW_TENTH_MM_PER_REV, MICROSTEPS);
-    horizontalStepper.set(Config::HORIZONTAL_VELOCITY,
-                          Config::HORIZONTAL_ACCELERATION,
+    horizontalStepper.set(activeActionMotion->m6Velocity,
+                          activeActionMotion->m6Acceleration,
                           Config::HORIZONTAL_POSITIVE_DIRECTION,
                           RACK_TENTH_MM_PER_REV, MICROSTEPS);
     ttlProtocol.Emm_V5_En_Control(Config::HORIZONTAL_ID, true, false);
@@ -486,12 +489,12 @@ bool prepareDigitAreaHardwareForFinalTask()
     ttlProtocol.init(&ttlSerial, Config::SERIAL_BAUDRATE);
     verticalStepper.init();
     horizontalStepper.init();
-    verticalStepper.set(Config::M7_LIFT_VELOCITY,
-                        phaseAcceleration(Config::M7_LIFT_ACCELERATION),
+    verticalStepper.set(activeActionMotion->m7LiftVelocity,
+                        phaseAcceleration(activeActionMotion->m7LiftAcceleration),
                         Config::VERTICAL_POSITIVE_DIRECTION,
                         LEAD_SCREW_TENTH_MM_PER_REV, MICROSTEPS);
-    horizontalStepper.set(Config::HORIZONTAL_VELOCITY,
-                          Config::HORIZONTAL_ACCELERATION,
+    horizontalStepper.set(activeActionMotion->m6Velocity,
+                          activeActionMotion->m6Acceleration,
                           Config::HORIZONTAL_POSITIVE_DIRECTION,
                           RACK_TENTH_MM_PER_REV, MICROSTEPS);
 
@@ -516,32 +519,39 @@ bool prepareDigitAreaHardwareForFinalTask()
 
 void placeMaterialOnSlot(uint8_t slotNumber)
 {
+    slotNumber = constrain(slotNumber, 1, Config::STORAGE_SLOT_COUNT);
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::StoragePlaceTest::MOTION);
     Serial.print("=== STORAGE TEST SLOT ");
     Serial.print(slotNumber);
     Serial.println(" START ===");
     Serial.print("M5(0.1deg)/M6(0.1mm)=");
-    Serial.print(storagePlaceM5Angle(slotNumber));
+    Serial.print(ArmActionConfig::StoragePlaceTest::M5_SLOT_ANGLES_TENTH_DEG[slotNumber - 1]);
     Serial.print('/');
-    Serial.println(storagePlaceM6Position(slotNumber));
+    Serial.println(ArmActionConfig::StoragePlaceTest::M6_SLOT_POSITIONS_TENTH_MM[slotNumber - 1]);
 
-    closeGripper();
+    gripper.setAngle(ArmActionConfig::StoragePlaceTest::GRIPPER_CLOSE_ANGLE_DEG,
+                     phaseDelayMs(ArmActionConfig::StoragePlaceTest::GRIPPER_CLOSE_TIME_MS),
+                     ArmActionConfig::StoragePlaceTest::GRIPPER_CLOSE_POWER_MW);
+    delay(phaseDelayMs(ArmActionConfig::StoragePlaceTest::AFTER_GRIPPER_CLOSE_MS));
 
     // 转动ID5储料盘和M5前，固定先执行：M7高位 -> M6完全收回。
     moveVertical(Config::VERTICAL_HIGH_POSITION,
-                 Config::M7_LIFT_VELOCITY,
-                 Config::M7_LIFT_ACCELERATION);
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
 
     if (fabsf(horizontalCommandPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {
         moveHorizontal(Config::HORIZONTAL_RESET_POSITION);
     }
-    storageServo.setRawAngle(storageSlotAngle(slotNumber));
+    storageServo.setSpeed(ArmActionConfig::StoragePlaceTest::ID5_SPEED);
+    storageServo.setRawAngle(ArmActionConfig::StoragePlaceTest::ID5_SLOT_ANGLES_DEG[slotNumber - 1]);
     storageServo.wait();
-    baseAxis.moveTo(storagePlaceM5Angle(slotNumber));
-    if (fabsf(storagePlaceM6Position(slotNumber) -
+    baseAxis.moveTo(ArmActionConfig::StoragePlaceTest::M5_SLOT_ANGLES_TENTH_DEG[slotNumber - 1]);
+    if (fabsf(ArmActionConfig::StoragePlaceTest::M6_SLOT_POSITIONS_TENTH_MM[slotNumber - 1] -
               Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {
-        moveHorizontal(storagePlaceM6Position(slotNumber));
+        moveHorizontal(ArmActionConfig::StoragePlaceTest::M6_SLOT_POSITIONS_TENTH_MM[slotNumber - 1]);
     }
     moveVertical(Config::VERTICAL_PLACE_POSITION,
                  Config::M7_STORAGE_PLACE_VELOCITY,
@@ -550,17 +560,17 @@ void placeMaterialOnSlot(uint8_t slotNumber)
     Serial.print("STORAGE RELEASE: open gripper to angle=");
     Serial.println(Config::STORAGE_RELEASE_ANGLE);
     gripper.setAngle(Config::STORAGE_RELEASE_ANGLE,
-                     phaseDelayMs(Config::GRIPPER_CLOSE_TIME_MS),
-                     Config::GRIPPER_MAX_POWER_MW);
-    delay(phaseDelayMs(Config::GRIPPER_SETTLE_MS));
+                     phaseDelayMs(ArmActionConfig::StoragePlaceTest::GRIPPER_RELEASE_TIME_MS),
+                     ArmActionConfig::StoragePlaceTest::GRIPPER_RELEASE_POWER_MW);
+    delay(phaseDelayMs(ArmActionConfig::StoragePlaceTest::AFTER_RELEASE_MS));
 
     // 每次放料后都复位机械臂；只有完成3号盘后才复位储料盘。
     moveVertical(Config::VERTICAL_HIGH_POSITION,
-                 Config::M7_LIFT_VELOCITY,
-                 Config::M7_LIFT_ACCELERATION);
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
     moveVertical(Config::VERTICAL_HIGH_POSITION,
-                 Config::M7_LIFT_VELOCITY,
-                 Config::M7_LIFT_ACCELERATION);
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
     if (fabsf(horizontalCommandPosition -
               Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {
@@ -590,6 +600,8 @@ void placeMaterialOnSlot(uint8_t slotNumber)
 #ifdef PICK_STORAGE_TEST
 void pickMaterialFromSlot(uint8_t slotNumber)
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::StoragePick::MOTION);
     Serial.print("=== PICK STORAGE TEST SLOT ");
     Serial.print(slotNumber);
     Serial.println(" START ===");
@@ -600,12 +612,13 @@ void pickMaterialFromSlot(uint8_t slotNumber)
 
     // 取料同样先确保M7高位、M6收回，再转动ID5储料盘和M5。
     moveVertical(Config::VERTICAL_HIGH_POSITION,
-                 Config::M7_LIFT_VELOCITY,
-                 Config::M7_LIFT_ACCELERATION);
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
     if (fabsf(horizontalCommandPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {
         moveHorizontal(Config::HORIZONTAL_RESET_POSITION);
     }
+    storageServo.setSpeed(ArmActionConfig::StoragePick::ID5_SPEED);
     storageServo.setRawAngle(storageSlotAngle(slotNumber));
     storageServo.wait();
     baseAxis.moveTo(storagePlaceM5Angle(slotNumber));
@@ -618,11 +631,11 @@ void pickMaterialFromSlot(uint8_t slotNumber)
 
     // 夹住物料后先抬高，再复位M6和M5，最后在复位位置松爪。
     moveVertical(Config::VERTICAL_HIGH_POSITION,
-                 Config::M7_LIFT_VELOCITY,
-                 Config::M7_LIFT_ACCELERATION);
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
     moveVertical(Config::VERTICAL_HIGH_POSITION,
-                 Config::M7_LIFT_VELOCITY,
-                 Config::M7_LIFT_ACCELERATION);
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
     if (fabsf(horizontalCommandPosition -
               Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {

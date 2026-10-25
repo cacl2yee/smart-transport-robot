@@ -2,6 +2,7 @@
 #define REWIND_GRIPPER_CONFIG_H
 
 #include <Arduino.h>
+#include "ArmActionConfig.h"
 
 namespace GripperConfig
 {
@@ -13,7 +14,8 @@ constexpr uint8_t STORAGE_TRAY_SERVO_ID = 5;
 // 作用：第二轮进入原料区后，第一件物料识别和抓取前的ID4夹爪张开角度。
 // 单位：degree；减小会继续张开夹爪，过小可能达到舵机机械极限。
 // 已验证初始值：-90。第一轮及第二轮后续物料仍使用原有张开参数。
-constexpr int SECOND_ROUND_RAW_ENTRY_OPEN_ANGLE_DEG = -90;
+constexpr int SECOND_ROUND_RAW_ENTRY_OPEN_ANGLE_DEG =
+    ArmActionConfig::RawPick::SECOND_ROUND_ENTRY_OPEN_ANGLE_DEG;
 } // namespace GripperConfig
 
 #endif

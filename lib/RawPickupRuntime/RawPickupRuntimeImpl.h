@@ -12,91 +12,91 @@
 namespace Config
 {
 // -------------------- 常用抓取调试参数 --------------------
-constexpr float HORIZONTAL_INITIAL_POSITION = 30.0f; // [实机必调] ID6初始伸出量，80表示8 mm
-constexpr float VERTICAL_PICK_POSITION = 650.0f;    // [实机必调] ID7最终抓取深度，单位0.1 mm；统一减少20 mm
-constexpr float HIGH_POSITION_Y_OFFSET_MM = 10.0f;   // [实机必调] 高位相机Y方向机械补偿，单位mm
-constexpr float VISION_X_GAIN = 1.0f;                // [实机必调] M5底座视觉补偿增益
-constexpr float VISION_Y_GAIN = 2.0f;                // [实机必调] ID6悬臂视觉补偿增益；原1.0，现增加50%修正量
-constexpr int8_t BASE_DIRECTION_SIGN = 1;            // [实机必调] X误差越调越大时改为-1
-constexpr int8_t HORIZONTAL_DIRECTION_SIGN = -1;     // [实机必调] Y误差越调越大时改为1
+constexpr float HORIZONTAL_INITIAL_POSITION = ArmActionConfig::RawPick::M6_INITIAL_POSITION_TENTH_MM; // [实机必调] ID6初始伸出量，80表示8 mm
+constexpr float VERTICAL_PICK_POSITION = ArmActionConfig::RawPick::M7_PICK_POSITION_TENTH_MM;    // [实机必调] ID7最终抓取深度，单位0.1 mm；统一减少20 mm
+constexpr float HIGH_POSITION_Y_OFFSET_MM = ArmActionConfig::RawPick::HIGH_POSITION_Y_OFFSET_MM;   // [实机必调] 高位相机Y方向机械补偿，单位mm
+constexpr float VISION_X_GAIN = ArmActionConfig::RawPick::VISION_X_GAIN;                // [实机必调] M5底座视觉补偿增益
+constexpr float VISION_Y_GAIN = ArmActionConfig::RawPick::VISION_Y_GAIN;                // [实机必调] ID6悬臂视觉补偿增益；原1.0，现增加50%修正量
+constexpr int8_t BASE_DIRECTION_SIGN = ArmActionConfig::RawPick::BASE_DIRECTION_SIGN;            // [实机必调] X误差越调越大时改为-1
+constexpr int8_t HORIZONTAL_DIRECTION_SIGN = ArmActionConfig::RawPick::HORIZONTAL_DIRECTION_SIGN;     // [实机必调] Y误差越调越大时改为1
 
 constexpr int GRIPPER_OPEN_ANGLE = -30;
-constexpr int GRIPPER_CLOSE_ANGLE = 48;
+constexpr int GRIPPER_CLOSE_ANGLE = ArmActionConfig::RawPick::GRIPPER_CLOSE_ANGLE_DEG;
 constexpr int GRIPPER_OPEN_MAX_ANGLE = -80;
 constexpr int STORAGE_RELEASE_ANGLE =
-    ArmConfig::StorageReturn::GRIPPER_RELEASE_ANGLE_DEG;
-constexpr uint16_t GRIPPER_MAX_POWER_MW = 400;
-constexpr uint16_t GRIPPER_CLOSE_TIME_MS = 200; // [实机必调] ID4手爪闭合命令时间
+    ArmActionConfig::RawToStorage::GRIPPER_RELEASE_ANGLE_DEG;
+constexpr uint16_t GRIPPER_MAX_POWER_MW = ArmActionConfig::RawPick::GRIPPER_CLOSE_POWER_MW;
+constexpr uint16_t GRIPPER_CLOSE_TIME_MS = ArmActionConfig::RawPick::GRIPPER_CLOSE_TIME_MS; // [实机必调] ID4手爪闭合命令时间
 // -------------------- 原料区从地面夹取：夹爪独立等待参数 --------------------
 // [实机必调] 单位：ms。三项只影响原料区地面夹取，不影响储料盘取放。
-constexpr uint32_t GROUND_PICK_GRIPPER_OPEN_SETTLE_MS = 200; // 张爪后、机械臂继续动作前
-constexpr uint32_t GROUND_PICK_BEFORE_GRIPPER_CLOSE_MS = 40; // 到达夹取姿态后、闭爪前
-constexpr uint32_t GROUND_PICK_AFTER_GRIPPER_CLOSE_MS = 200; // 闭爪后、M7抬升前
+constexpr uint32_t GROUND_PICK_GRIPPER_OPEN_SETTLE_MS = ArmActionConfig::RawPick::GRIPPER_OPEN_SETTLE_MS; // 张爪后、机械臂继续动作前
+constexpr uint32_t GROUND_PICK_BEFORE_GRIPPER_CLOSE_MS = ArmActionConfig::RawPick::BEFORE_GRIPPER_CLOSE_MS; // 到达夹取姿态后、闭爪前
+constexpr uint32_t GROUND_PICK_AFTER_GRIPPER_CLOSE_MS = ArmActionConfig::RawPick::AFTER_GRIPPER_CLOSE_MS; // 闭爪后、M7抬升前
 constexpr uint32_t ARM_BEFORE_GRIPPER_SETTLE_MS =
-    ArmConfig::StorageReturn::PLACE_ARRIVAL_SETTLE_MS;
-constexpr uint32_t POST_PICK_HIGH_HOLD_MS = 200; // [实机必调] 抓取并升到高位后的短暂稳定时间
-constexpr uint8_t STORAGE_SLOT_COUNT = ArmConfig::StorageReturn::SLOT_COUNT;
+    ArmActionConfig::RawToStorage::BEFORE_RELEASE_MS;
+constexpr uint32_t POST_PICK_HIGH_HOLD_MS = ArmActionConfig::RawToStorage::POST_PICK_HIGH_HOLD_MS; // [实机必调] 抓取并升到高位后的短暂稳定时间
+constexpr uint8_t STORAGE_SLOT_COUNT = ArmConfig::STORAGE_SLOT_COUNT;
 static constexpr const float (&STORAGE_SERVO_ANGLES)[STORAGE_SLOT_COUNT] =
-    ArmConfig::StorageReturn::ID5_SLOT_ANGLES_DEG;
+    ArmActionConfig::RawToStorage::ID5_SLOT_ANGLES_DEG;
 constexpr uint8_t PICK_COLOR_SEQUENCE[STORAGE_SLOT_COUNT] = {2, 3, 4}; // 抓取顺序：黄、蓝、绿
 constexpr float STORAGE_INITIAL_ANGLE = -91.0f; // [实机必调] 上电、测试清理及离开功能区时的储料盘复位角度
-constexpr uint16_t STORAGE_SERVO_SPEED = 400;
+constexpr uint16_t STORAGE_SERVO_SPEED = ArmActionConfig::RawToStorage::ID5_SPEED;
 constexpr uint32_t STORAGE_SETTLE_MS = 200;
 
 // -------------------- 1/2/3号储料盘独立放料坐标 --------------------
 static constexpr const float (&STORAGE_PLACE_M5_ANGLES)[STORAGE_SLOT_COUNT] =
-    ArmConfig::StorageReturn::M5_SLOT_ANGLES_TENTH_DEG;
+    ArmActionConfig::RawToStorage::M5_SLOT_ANGLES_TENTH_DEG;
 static constexpr const float (&STORAGE_PLACE_M6_POSITIONS)[STORAGE_SLOT_COUNT] =
-    ArmConfig::StorageReturn::M6_SLOT_POSITIONS_TENTH_MM;
+    ArmActionConfig::RawToStorage::M6_SLOT_POSITIONS_TENTH_MM;
 constexpr float HORIZONTAL_RESET_POSITION = 0.0f; // 整个任务结束后的M6/ID6复位位置
 constexpr float VERTICAL_PLACE_POSITION =
-    ArmConfig::StorageReturn::M7_PLACE_POSITION_TENTH_MM;
+    ArmActionConfig::RawToStorage::M7_POSITION_TENTH_MM;
 
 // -------------------- 两阶段总时长控制 --------------------
 // 1.0=当前时长，0.8约缩短到80%，1.2约延长到120%。建议实机范围0.5~2.0。
-constexpr float PICKUP_TIME_COEFFICIENT = 0.7f; // [实机必调] 识别、对准、下降和夹紧阶段
-constexpr float PLACE_RETURN_TIME_COEFFICIENT = 0.7f; // [实机必调] 抬升、放料和返回阶段
+constexpr float PICKUP_TIME_COEFFICIENT = ArmActionConfig::RawPick::TIME_COEFFICIENT; // [实机必调] 识别、对准、下降和夹紧阶段
+constexpr float PLACE_RETURN_TIME_COEFFICIENT = ArmActionConfig::RawToStorage::TIME_COEFFICIENT; // [实机必调] 抬升、放料和返回阶段
 constexpr float MIN_TIME_COEFFICIENT = 0.25f;
 constexpr float MAX_TIME_COEFFICIENT = 10.0f;
 
 // 以下参数参考已成功运行的visual_pick_to_tray_debug运动配置。
 // -------------------- M7各动作独立速度/加速度 --------------------
 // 速度越大运行越快；加速度越大启停越急。TTL加速度为uint8_t，最大值255。
-constexpr uint16_t M7_REFERENCE_VELOCITY = 100000; // [实机必调] 下降到固定坐标/半高识别位置
-constexpr uint16_t M7_REFERENCE_ACCELERATION = 900;
-constexpr uint16_t M7_PICK_VELOCITY = 100000; // [实机必调] 从识别高度下降到原料抓取高度
-constexpr uint16_t M7_PICK_ACCELERATION = 300;
+constexpr uint16_t M7_REFERENCE_VELOCITY = ArmActionConfig::RawPick::M7_SCAN_VELOCITY; // [实机必调] 下降到固定坐标/半高识别位置
+constexpr uint16_t M7_REFERENCE_ACCELERATION = ArmActionConfig::RawPick::M7_SCAN_ACCELERATION;
+constexpr uint16_t M7_PICK_VELOCITY = ArmActionConfig::RawPick::M7_PICK_VELOCITY; // [实机必调] 从识别高度下降到原料抓取高度
+constexpr uint16_t M7_PICK_ACCELERATION = ArmActionConfig::RawPick::M7_PICK_ACCELERATION;
 constexpr uint16_t M7_STORAGE_PLACE_VELOCITY =
-    ArmConfig::StorageReturn::M7_PLACE_VELOCITY;
-constexpr uint8_t M7_STORAGE_PLACE_ACCELERATION =
-    ArmConfig::StorageReturn::M7_PLACE_ACCELERATION;
-constexpr uint16_t M7_LIFT_VELOCITY = 100000; // [实机必调] 抓取/放料后抬升及M7复位
-constexpr uint16_t M7_LIFT_ACCELERATION = 900;
+    ArmActionConfig::RawToStorage::M7_DOWN_VELOCITY;
+constexpr uint16_t M7_STORAGE_PLACE_ACCELERATION =
+    ArmActionConfig::RawToStorage::M7_DOWN_ACCELERATION;
+constexpr uint16_t M7_LIFT_VELOCITY = ArmActionConfig::RawPick::M7_LIFT_VELOCITY; // [实机必调] 抓取/放料后抬升及M7复位
+constexpr uint16_t M7_LIFT_ACCELERATION = ArmActionConfig::RawPick::M7_LIFT_ACCELERATION;
 constexpr uint8_t VERTICAL_POSITIVE_DIRECTION = 0;
-constexpr uint32_t VERTICAL_SETTLE_MS = 300; // ID7动作等待，兼顾到位可靠性与10秒抓取目标
-constexpr uint32_t VERTICAL_ARRIVAL_TIMEOUT_MS = 100; // ID7到位状态查询时间；无应答时采用固定等待结果
-constexpr uint32_t PICK_HEIGHT_STABLE_MS = 100; // 确认到达抓取高度后的机械稳定时间
-constexpr uint32_t PICKUP_FRAME_WAIT_MS = 200; // 抓取高度等待最终视觉帧的最长时间
-constexpr uint16_t HORIZONTAL_VELOCITY = 6000; // [实机必调] ID6运行速度；由80提高50%
-constexpr uint8_t HORIZONTAL_ACCELERATION = 300; // TTL协议为uint8_t，255是有效最大值
+constexpr uint32_t VERTICAL_SETTLE_MS = ArmActionConfig::RawPick::M7_SETTLE_MS; // ID7动作等待，兼顾到位可靠性与10秒抓取目标
+constexpr uint32_t VERTICAL_ARRIVAL_TIMEOUT_MS = ArmActionConfig::RawPick::M7_ARRIVAL_TIMEOUT_MS; // ID7到位状态查询时间；无应答时采用固定等待结果
+constexpr uint32_t PICK_HEIGHT_STABLE_MS = ArmActionConfig::RawPick::PICK_HEIGHT_STABLE_MS; // 确认到达抓取高度后的机械稳定时间
+constexpr uint32_t PICKUP_FRAME_WAIT_MS = ArmActionConfig::RawPick::PICKUP_FRAME_WAIT_MS; // 抓取高度等待最终视觉帧的最长时间
+constexpr uint16_t HORIZONTAL_VELOCITY = ArmActionConfig::RawPick::M6_VELOCITY; // [实机必调] ID6运行速度；由80提高50%
+constexpr uint16_t HORIZONTAL_ACCELERATION = ArmActionConfig::RawPick::M6_ACCELERATION;
 constexpr uint8_t HORIZONTAL_POSITIVE_DIRECTION = 0;
-constexpr uint32_t HORIZONTAL_SETTLE_MS = 500; // ID6动作等待，单次视觉校准后使用
+constexpr uint32_t HORIZONTAL_SETTLE_MS = ArmActionConfig::RawPick::M6_SETTLE_MS; // ID6动作等待，单次视觉校准后使用
 
 constexpr float VERTICAL_HIGH_POSITION = 0.0f;
-constexpr float PICK_REFERENCE_POSITION = 225.0f; // [实机必调] 初始识别并固定夹取坐标的ID7高度，原425减20mm
+constexpr float PICK_REFERENCE_POSITION = ArmActionConfig::RawPick::M7_SCAN_POSITION_TENTH_MM; // [实机必调] 初始识别并固定夹取坐标的ID7高度，原425减20mm
 constexpr float HORIZONTAL_MIN_POSITION =
     ArmConfig::M6_MIN_POSITION_TENTH_MM;
 constexpr float HORIZONTAL_MAX_POSITION = 1500.0f;
-constexpr uint32_t VISION_SETTLE_MS = 80; // [实机必调] 半高视觉修正后的等待时间
-constexpr uint32_t MATERIAL_SEARCH_TIMEOUT_MS = 120000; // 按键后等待首次识别的最长时间
-constexpr float REFERENCE_CENTER_RADIUS_PX = 15.0f; // [实机必调] 首件圆心距相机中心不超过此值才开始稳定计时
-constexpr float REFERENCE_STABILITY_DELTA_PX = 4.0f; // [实机必调] 首件圆心在稳定计时期间允许的最大漂移
-constexpr float REFERENCE_DISTANT_RADIUS_PX = 17.0f; // [实机必调] 首件超过此距离时改为间隔跟随，避免连续追踪干涉物料
-constexpr uint32_t REFERENCE_DISTANT_REFRESH_MS = 700; // [实机必调] 远距离物料修正刷新间隔
-constexpr float PICK_COLOR_CENTER_RADIUS_PX = 28.0f; // [实机必调] 目标颜色圆心距相机中心不超过20 px才允许夹取
-constexpr uint32_t REFERENCE_STABLE_TIME_MS = 90; // [实机必调] 首件圆心连续稳定后固定坐标
-constexpr uint32_t REFERENCE_FRAME_GAP_MS = 150; // 超过此时间未收到有效视觉帧则重新稳定计时
-constexpr uint32_t DETECTION_TO_GRIP_LIMIT_MS = 10000; // 首次发现到夹持完成的目标上限为10秒
+constexpr uint32_t VISION_SETTLE_MS = ArmActionConfig::RawPick::VISION_SETTLE_MS; // [实机必调] 半高视觉修正后的等待时间
+constexpr uint32_t MATERIAL_SEARCH_TIMEOUT_MS = ArmActionConfig::RawPick::MATERIAL_SEARCH_TIMEOUT_MS; // 按键后等待首次识别的最长时间
+constexpr float REFERENCE_CENTER_RADIUS_PX = ArmActionConfig::RawPick::REFERENCE_CENTER_RADIUS_PX; // [实机必调] 首件圆心距相机中心不超过此值才开始稳定计时
+constexpr float REFERENCE_STABILITY_DELTA_PX = ArmActionConfig::RawPick::REFERENCE_STABILITY_DELTA_PX; // [实机必调] 首件圆心在稳定计时期间允许的最大漂移
+constexpr float REFERENCE_DISTANT_RADIUS_PX = ArmActionConfig::RawPick::REFERENCE_DISTANT_RADIUS_PX; // [实机必调] 首件超过此距离时改为间隔跟随，避免连续追踪干涉物料
+constexpr uint32_t REFERENCE_DISTANT_REFRESH_MS = ArmActionConfig::RawPick::REFERENCE_DISTANT_REFRESH_MS; // [实机必调] 远距离物料修正刷新间隔
+constexpr float PICK_COLOR_CENTER_RADIUS_PX = ArmActionConfig::RawPick::PICK_COLOR_CENTER_RADIUS_PX; // [实机必调] 目标颜色圆心距相机中心不超过20 px才允许夹取
+constexpr uint32_t REFERENCE_STABLE_TIME_MS = ArmActionConfig::RawPick::REFERENCE_STABLE_TIME_MS; // [实机必调] 首件圆心连续稳定后固定坐标
+constexpr uint32_t REFERENCE_FRAME_GAP_MS = ArmActionConfig::RawPick::REFERENCE_FRAME_GAP_MS; // 超过此时间未收到有效视觉帧则重新稳定计时
+constexpr uint32_t DETECTION_TO_GRIP_LIMIT_MS = ArmActionConfig::RawPick::DETECTION_TO_GRIP_LIMIT_MS; // 首次发现到夹持完成的目标上限为10秒
 constexpr uint32_t GRIPPER_SETTLE_MS = 700;
 
 constexpr float CAMERA_INITIAL_SCALE_MM = 262.0f;
@@ -108,8 +108,8 @@ constexpr float ARM_ZERO_LENGTH = 1206.96826f; // M5转轴到手爪中心的距�
 
 constexpr float BASE_MIN_ANGLE = -1800.0f;
 constexpr float BASE_MAX_ANGLE = 3450.0f;
-constexpr float BASE_MAX_SPEED = 100000.0f;   // [实机必调] M5最大脉冲速度；由1500提高50%
-constexpr float BASE_ACCELERATION = 70000.0f; // [实机必调] M5脉冲加速度；由750提高50%
+constexpr float BASE_MAX_SPEED = ArmActionConfig::RawPick::M5_MAX_SPEED_PPS;   // [实机必调] M5最大脉冲速度；由1500提高50%
+constexpr float BASE_ACCELERATION = ArmActionConfig::RawPick::M5_ACCELERATION_PPS2; // [实机必调] M5脉冲加速度；由750提高50%
 constexpr float BASE_MOTOR_STEPS = 200.0f;
 constexpr float BASE_MICROSTEPS = 16.0f;
 constexpr float BASE_GEAR_RATIO = 5.0f;
@@ -152,6 +152,7 @@ constexpr float RACK_TENTH_MM_PER_REV =
 constexpr uint16_t MICROSTEPS = 16;
 constexpr uint16_t MOTOR_STEPS_PER_REV = 200;
 
+const ArmActionConfig::Motion *activeActionMotion = &ArmActionConfig::RawReset::MOTION;
 float activeTimeCoefficient = 1.0f;
 uint32_t placeReturnStartedAt = 0;
 
@@ -217,8 +218,8 @@ public:
         stepper.setEnablePin(Config::BASE_ENABLE_PIN);
         stepper.setPinsInverted(false, false, true);
         stepper.setMinPulseWidth(3);
-        stepper.setMaxSpeed(Config::BASE_MAX_SPEED);
-        stepper.setAcceleration(Config::BASE_ACCELERATION);
+        stepper.setMaxSpeed(activeActionMotion->m5MaxSpeed);
+        stepper.setAcceleration(activeActionMotion->m5Acceleration);
         stepper.setCurrentPosition(0);
         stepper.enableOutputs();
         currentAngle = 0.0f;
@@ -235,9 +236,9 @@ public:
     void startMoveTo(float targetAngle)
     {
         stepper.setMaxSpeed(std::min(
-            Config::BASE_MAX_SPEED / activeTimeCoefficient, 60000.0f));
+            activeActionMotion->m5MaxSpeed / activeTimeCoefficient, 60000.0f));
         stepper.setAcceleration(std::min(
-            Config::BASE_ACCELERATION /
+            activeActionMotion->m5Acceleration /
                 (activeTimeCoefficient * activeTimeCoefficient),
             60000.0f));
         targetAngle = std::clamp(targetAngle,
@@ -469,11 +470,11 @@ void moveHorizontal(float target)
     clearTtlReceiveBuffer();
     ttlProtocol.Emm_V5_Pos_Control(Config::HORIZONTAL_ID,
                                    direction,
-                                   phaseVelocity(Config::HORIZONTAL_VELOCITY),
-                                   phaseAcceleration(Config::HORIZONTAL_ACCELERATION),
+                                   phaseVelocity(activeActionMotion->m6Velocity),
+                                   phaseAcceleration(activeActionMotion->m6Acceleration),
                                    pulses, true, false);
     ttlSerial.flush();
-    delay(phaseDelayMs(Config::HORIZONTAL_SETTLE_MS));
+    delay(phaseDelayMs(activeActionMotion->m6SettleMs));
     clearTtlReceiveBuffer();
     horizontalCommandPosition = target;
 }
@@ -493,8 +494,8 @@ void startHorizontalMove(float target)
     clearTtlReceiveBuffer();
     ttlProtocol.Emm_V5_Pos_Control(Config::HORIZONTAL_ID,
                                    direction,
-                                   phaseVelocity(Config::HORIZONTAL_VELOCITY),
-                                   phaseAcceleration(Config::HORIZONTAL_ACCELERATION),
+                                   phaseVelocity(activeActionMotion->m6Velocity),
+                                   phaseAcceleration(activeActionMotion->m6Acceleration),
                                    pulses, true, false);
     ttlSerial.flush();
     horizontalCommandPosition = target;
@@ -536,7 +537,7 @@ void moveVertical(float target, uint16_t velocity, uint16_t acceleration)
                                    phaseAcceleration(acceleration),
                                    pulses, true, false);
     ttlSerial.flush();
-    delay(phaseDelayMs(Config::VERTICAL_SETTLE_MS));
+    delay(phaseDelayMs(activeActionMotion->m7SettleMs));
     clearTtlReceiveBuffer();
     verticalCommandPosition = target;
 }
@@ -623,9 +624,9 @@ void openGripperForStorageRelease()
     Serial.print("STORAGE RELEASE: open gripper to angle=");
     Serial.println(Config::STORAGE_RELEASE_ANGLE);
     gripper.setAngle(Config::STORAGE_RELEASE_ANGLE,
-                     phaseServoTimeMs(Config::GRIPPER_CLOSE_TIME_MS),
-                     Config::GRIPPER_MAX_POWER_MW);
-    delay(phaseDelayMs(Config::GRIPPER_SETTLE_MS));
+                     phaseServoTimeMs(ArmActionConfig::RawToStorage::GRIPPER_RELEASE_TIME_MS),
+                     ArmActionConfig::RawToStorage::GRIPPER_RELEASE_POWER_MW);
+    delay(phaseDelayMs(ArmActionConfig::RawToStorage::AFTER_RELEASE_MS));
 }
 
 bool initializePickupHardware()
@@ -639,12 +640,12 @@ bool initializePickupHardware()
     ttlProtocol.init(&ttlSerial, Config::SERIAL_BAUDRATE);
     verticalStepper.init();
     horizontalStepper.init();
-    verticalStepper.set(Config::M7_LIFT_VELOCITY,
-                        phaseAcceleration(Config::M7_LIFT_ACCELERATION),
+    verticalStepper.set(activeActionMotion->m7LiftVelocity,
+                        phaseAcceleration(activeActionMotion->m7LiftAcceleration),
                         Config::VERTICAL_POSITIVE_DIRECTION,
                         LEAD_SCREW_TENTH_MM_PER_REV, MICROSTEPS);
-    horizontalStepper.set(Config::HORIZONTAL_VELOCITY,
-                          Config::HORIZONTAL_ACCELERATION,
+    horizontalStepper.set(activeActionMotion->m6Velocity,
+                          activeActionMotion->m6Acceleration,
                           Config::HORIZONTAL_POSITIVE_DIRECTION,
                           RACK_TENTH_MM_PER_REV, MICROSTEPS);
 
@@ -695,12 +696,12 @@ bool preparePickupHardwareForFinalTask(bool initializeCamera = true)
     ttlProtocol.init(&ttlSerial, Config::SERIAL_BAUDRATE);
     verticalStepper.init();
     horizontalStepper.init();
-    verticalStepper.set(Config::M7_LIFT_VELOCITY,
-                        phaseAcceleration(Config::M7_LIFT_ACCELERATION),
+    verticalStepper.set(activeActionMotion->m7LiftVelocity,
+                        phaseAcceleration(activeActionMotion->m7LiftAcceleration),
                         Config::VERTICAL_POSITIVE_DIRECTION,
                         LEAD_SCREW_TENTH_MM_PER_REV, MICROSTEPS);
-    horizontalStepper.set(Config::HORIZONTAL_VELOCITY,
-                          Config::HORIZONTAL_ACCELERATION,
+    horizontalStepper.set(activeActionMotion->m6Velocity,
+                          activeActionMotion->m6Acceleration,
                           Config::HORIZONTAL_POSITIVE_DIRECTION,
                           RACK_TENTH_MM_PER_REV, MICROSTEPS);
 
@@ -755,8 +756,8 @@ void prepareArmForStorageRotation()
     if (fabsf(verticalCommandPosition - Config::VERTICAL_HIGH_POSITION) > 0.5f)
     {
         moveVertical(Config::VERTICAL_HIGH_POSITION,
-                     Config::M7_LIFT_VELOCITY,
-                     Config::M7_LIFT_ACCELERATION);
+                     activeActionMotion->m7LiftVelocity,
+                     activeActionMotion->m7LiftAcceleration);
     }
     if (fabsf(horizontalCommandPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {
@@ -767,6 +768,8 @@ void prepareArmForStorageRotation()
 
 void placeMaterialOnStorageSlot(uint8_t slotNumber)
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::RawToStorage::MOTION);
     slotNumber = constrain(slotNumber, 1, Config::STORAGE_SLOT_COUNT);
     Serial.print("PLACE: StorageTest flow, slot ");
     Serial.println(slotNumber);
@@ -797,8 +800,8 @@ void placeMaterialOnStorageSlot(uint8_t slotNumber)
 
     // 连续批处理只抬升M7，M5/M6保持当前坐标；离开功能区前再完整复位。
     moveVertical(Config::VERTICAL_HIGH_POSITION,
-                 Config::M7_LIFT_VELOCITY,
-                 Config::M7_LIFT_ACCELERATION);
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
     if (!preserveArmPoseBetweenMaterials &&
         fabsf(horizontalCommandPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {
@@ -834,11 +837,21 @@ const char *colorName(uint8_t color)
     }
 }
 
+void openRawPickGripper()
+{
+    gripper.status = FSGP_STATUS_OPEN;
+    gripper.setAngle(ArmActionConfig::RawPick::GRIPPER_OPEN_ANGLE_DEG,
+                     ArmActionConfig::RawPick::GRIPPER_OPEN_TIME_MS,
+                     ArmActionConfig::RawPick::GRIPPER_OPEN_POWER_MW);
+}
+
 bool pickRecognizedMaterial(uint8_t expectedColor,
                             uint8_t storageSlotNumber,
                             bool keepPreparedGripperAngle = false,
                             bool keepPreparedReferenceHeight = false)
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::RawPick::MOTION);
     setTimeCoefficient(Config::PICKUP_TIME_COEFFICIENT);
     const bool usePickupReference = pickupReferenceValid;
     const bool useTravelReferenceHeight = keepPreparedReferenceHeight &&
@@ -871,7 +884,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
             else
             {
                 // 放入储料盘时夹爪只张到-50度；其他抓取前仍完全张到-80度。
-                gripper.openMax();
+                openRawPickGripper();
                 delay(phaseDelayMs(Config::GROUND_PICK_GRIPPER_OPEN_SETTLE_MS));
             }
             if (usePickupReference)
@@ -1229,8 +1242,8 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
             Serial.println("STATE 0x33: lift material using pickup time coefficient");
             camera.discard();
             moveVertical(Config::VERTICAL_HIGH_POSITION,
-                         Config::M7_LIFT_VELOCITY,
-                         Config::M7_LIFT_ACCELERATION);
+                         activeActionMotion->m7LiftVelocity,
+                         activeActionMotion->m7LiftAcceleration);
             Serial.print("PICKUP PHASE(ms, including lift)=");
             Serial.println(millis() - pickupPhaseStartedAt);
 
@@ -1256,8 +1269,8 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
     Serial.print(expectedColor);
     Serial.println("); lift to high position");
     moveVertical(Config::VERTICAL_HIGH_POSITION,
-                 Config::M7_LIFT_VELOCITY,
-                 Config::M7_LIFT_ACCELERATION);
+                 activeActionMotion->m7LiftVelocity,
+                 activeActionMotion->m7LiftAcceleration);
     return false;
 }
 
@@ -1276,14 +1289,16 @@ void prepareNextMaterialPickup()
 
 void resetForNextPickup()
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::RawReset::MOTION);
     setTimeCoefficient(Config::PLACE_RETURN_TIME_COEFFICIENT);
     Serial.println("RESET: return arm to next-pick pose");
     camera.stop();
     if (fabsf(verticalCommandPosition - Config::VERTICAL_HIGH_POSITION) > 0.5f)
     {
         moveVertical(Config::VERTICAL_HIGH_POSITION,
-                     Config::M7_LIFT_VELOCITY,
-                     Config::M7_LIFT_ACCELERATION);
+                     activeActionMotion->m7LiftVelocity,
+                     activeActionMotion->m7LiftAcceleration);
     }
     if (fabsf(horizontalCommandPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {

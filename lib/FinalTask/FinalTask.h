@@ -62,7 +62,7 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
 // pickBack=true时再夹回原储料盘；reuseTemporaryCoordinates=true时只识别
 // 2号环物料圆心，用新旧2号环的平面偏移耦合第一次暂存的三个坐标。
 // placePosition与scanPosition分别指定
-// 放置和颜色识别时的M7下降深度，单位0.1mm，互不推导；负值使用普通位置。
+// 放置和颜色识别时的M7下降深度，单位0.1mm，互不推导；负值使用对应动作默认值。
 // 第二次暂存区仅校准2号环圆心，不过滤颜色；三件物料沿用原任务放置顺序。
 // targetColors保留用于接口兼容，不影响圆心校准。
 bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],

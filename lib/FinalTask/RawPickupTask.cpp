@@ -26,6 +26,8 @@ uint32_t rawPickupTravelReadyAt = 0;
 
 void FinalTask_BeginRawPickupTravel()
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::RawPick::MOTION);
     setTimeCoefficient(Config::PICKUP_TIME_COEFFICIENT);
     // 相机留到原料区初始化，避免行驶中等待相机复位；不改变储料盘角度。
     if (!preparePickupHardwareForFinalTask(false))
@@ -68,16 +70,18 @@ bool FinalTask_RawPickupTravelReady()
 
 void FinalTask_BeginRawAreaArmReset()
 {
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::RawReset::MOTION);
     rawPickupTravelState = RawPickupTravelState::None;
-    setTimeCoefficient(Config::PLACE_RETURN_TIME_COEFFICIENT);
+    setTimeCoefficient(ArmActionConfig::RawReset::TIME_COEFFICIENT);
     camera.stop();
     Serial.println("RAW EXIT: start M5/M6/M7 reset while chassis departs");
 
     if (fabsf(verticalCommandPosition - Config::VERTICAL_HIGH_POSITION) > 0.5f)
     {
         startVerticalMove(Config::VERTICAL_HIGH_POSITION,
-                          Config::M7_LIFT_VELOCITY,
-                          Config::M7_LIFT_ACCELERATION);
+                          activeActionMotion->m7LiftVelocity,
+                          activeActionMotion->m7LiftAcceleration);
     }
     if (fabsf(horizontalCommandPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {
@@ -89,8 +93,8 @@ void FinalTask_BeginRawAreaArmReset()
     }
 
     rawAreaResetReadyAt = millis() + std::max(
-        phaseDelayMs(Config::VERTICAL_SETTLE_MS),
-        phaseDelayMs(Config::HORIZONTAL_SETTLE_MS));
+        phaseDelayMs(activeActionMotion->m7SettleMs),
+        phaseDelayMs(activeActionMotion->m6SettleMs));
     rawAreaResetActive = true;
 }
 
@@ -145,13 +149,15 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
 
     if (secondRoundArrival)
     {
+        ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+            ArmActionConfig::RawPick::MOTION);
         // 第二轮到达原料区后立即张到-90度。首件抓取准备会保留此角度，
         // 不再调用原有-80度的openMax()，且不增加额外到达等待。
         Serial.print("SECOND RAW ARRIVAL: ID4 gripper angle(deg)=");
         Serial.println(GripperConfig::SECOND_ROUND_RAW_ENTRY_OPEN_ANGLE_DEG);
         gripper.setAngle(GripperConfig::SECOND_ROUND_RAW_ENTRY_OPEN_ANGLE_DEG,
-                         phaseServoTimeMs(Config::GRIPPER_CLOSE_TIME_MS),
-                         Config::GRIPPER_MAX_POWER_MW);
+                         phaseServoTimeMs(ArmActionConfig::RawPick::SECOND_ROUND_ENTRY_OPEN_TIME_MS),
+                         ArmActionConfig::RawPick::SECOND_ROUND_ENTRY_OPEN_POWER_MW);
     }
 
     // 每一批原料重新建立首件固定坐标；黄色、蓝色、绿色均可作为固定坐标基准。
