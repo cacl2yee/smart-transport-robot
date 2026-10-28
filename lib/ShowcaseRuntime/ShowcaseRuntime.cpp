@@ -59,6 +59,14 @@ const char *stateName(ShowcaseState value)
     return "UNKNOWN";
 }
 
+void synchronizeStartButton()
+{
+    // 丢弃运行期间的按键状态；若当前仍按住，必须松开后重新按下。
+    rawButtonState = stableButtonState =
+        digitalRead(RobotConfig::START_BUTTON_PIN);
+    buttonChangedAtMs = millis();
+}
+
 bool startButtonPressed()
 {
     const bool sample = digitalRead(RobotConfig::START_BUTTON_PIN);
@@ -105,9 +113,7 @@ void Showcase_Setup()
 {
     Serial.begin(RobotConfig::SERIAL_BAUDRATE);
     pinMode(RobotConfig::START_BUTTON_PIN, INPUT_PULLUP);
-    rawButtonState = stableButtonState =
-        digitalRead(RobotConfig::START_BUTTON_PIN);
-    buttonChangedAtMs = millis();
+    synchronizeStartButton();
 
     // 展示环境不移动底盘，但仍初始化并持续服务四轮，使底盘保持停车。
     chassis.begin();
@@ -122,7 +128,7 @@ void Showcase_Setup()
 
     state = ShowcaseState::WaitForStart;
     Serial.println("READY: load slots 1/2/3, then press PB9 once");
-    Serial.println("After starting, successful cycles repeat without delay");
+    Serial.println("Each PB9 press runs one cycle; press again after completion to repeat");
 }
 
 void Showcase_Loop()
@@ -162,8 +168,10 @@ void Showcase_Loop()
 
     case ShowcaseState::PlaceAndPickBack:
         // 完整动作顺序由正式粗加工区接口保证：
-        // 1. 识别数字位置；2. 从储料盘1/2/3依次取料并放到地面；
+        // 1. 每轮重新识别数字2、3并预测数字1；2. 从储料盘1/2/3依次取料并放到地面；
         // 3. 按相同顺序从地面夹回；4. 分别放回原储料盘。
+        // 展示每轮都清除粗加工参考，避免后续按键使用第二轮单点耦合分支。
+        arm.clearCoarseCoordinates();
         if (arm.processDigitArea(SHOWCASE_SOURCE_SLOTS,
                                  SHOWCASE_TARGET_DIGITS,
                                  true))
@@ -192,7 +200,7 @@ void Showcase_Loop()
         break;
 
     case ShowcaseState::ResetStorageTray:
-        // ID5复位完成后立即进入下一轮；这里没有轮次结束等待时间。
+        // 一轮完成且ID5复位后回到等待状态，下一次按键才开始新一轮。
         if (!storage.moveToInitialAvoidance())
         {
             enterFault(Diagnostics::FaultCode::StorageTrayOffline,
@@ -202,7 +210,9 @@ void Showcase_Loop()
         ++completedCycles;
         Serial.print("SHOWCASE CYCLE COMPLETE: ");
         Serial.println(completedCycles);
-        state = ShowcaseState::PrepareDigitArea;
+        synchronizeStartButton();
+        state = ShowcaseState::WaitForStart;
+        Serial.println("READY: press PB9 again to run one more cycle");
         break;
 
     case ShowcaseState::Fault:
