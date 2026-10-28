@@ -26,6 +26,8 @@ bool ArmController::pickRawBatch(const uint8_t colors[3],
     return FinalTask_PickRawBatch(colors, slots, secondRoundArrival);
 }
 
+void ArmController::clearCoarseCoordinates() { FinalTask_ClearCoarseCoordinates(); }
+
 bool ArmController::processDigitArea(const uint8_t sourceSlots[3],
                                      const uint8_t targetDigits[3],
                                      bool pickBack,

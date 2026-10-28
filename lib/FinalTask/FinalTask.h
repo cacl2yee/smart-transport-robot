@@ -58,6 +58,10 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
                             const uint8_t storageSlots[3],
                             bool secondRoundArrival = false);
 
+// 清除粗加工坐标参考，使下一次粗加工/展示重新识别数字2、3。
+// 只清除软件有效标志，不清零电机坐标，也不改变暂存区参考。
+void FinalTask_ClearCoarseCoordinates();
+
 // sourceSlots指定取料储料盘，targetDigits指定对应的目标数字位置。
 // pickBack=true时再夹回原储料盘；reuseTemporaryCoordinates=true时只识别
 // 2号环物料圆心，用新旧2号环的平面偏移耦合第一次暂存的三个坐标。

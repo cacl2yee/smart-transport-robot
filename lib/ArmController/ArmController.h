@@ -34,6 +34,8 @@ public:
 
     bool pickRawBatch(const uint8_t colors[3], const uint8_t slots[3],
                       bool secondRoundArrival = false);
+    // 展示每轮重新识别数字2、3前清除粗加工参考；不改变暂存区记录或硬件姿态。
+    void clearCoarseCoordinates();
     bool processDigitArea(const uint8_t sourceSlots[3],
                           const uint8_t targetDigits[3],
                           bool pickBack,

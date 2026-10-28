@@ -992,6 +992,11 @@ void FinalTask_MoveStorageToSlot(uint8_t slotNumber)
     storageTrayAtVisionAngle = false;
 }
 
+void FinalTask_ClearCoarseCoordinates()
+{
+    firstCoarsePosesValid = false;
+}
+
 bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
                                 const uint8_t targetDigits[3],
                                 bool pickBack,
