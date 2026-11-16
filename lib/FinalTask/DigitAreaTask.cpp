@@ -11,8 +11,6 @@ void FinalTask_BeginRawAreaArmReset();
 void FinalTask_ServiceRawAreaArmReset();
 bool FinalTask_RawAreaArmResetComplete();
 void FinalTask_BeginRawPickupTravel();
-void FinalTask_ServiceRawPickupTravel();
-bool FinalTask_RawPickupTravelComplete();
 
 namespace
 {
@@ -28,7 +26,6 @@ bool digitAreaResetActive = false;
 uint32_t digitAreaResetReadyAt = 0;
 bool baseOnlyResetActive = false;
 bool rawAreaTravelPending = false;
-bool rawAreaTravelActive = false;
 }
 #undef PUTTEST_SETUP_NAME
 #undef PUTTEST_LOOP_NAME
@@ -826,7 +823,6 @@ void FinalTask_BeginAreaArmReset(bool rawArea)
     digitAreaTravelState = DigitAreaTravelState::None;
     digitAreaPreparedOnArrival = false;
     rawAreaTravelPending = false;
-    rawAreaTravelActive = false;
 
     if (rawArea)
     {
@@ -921,16 +917,7 @@ void FinalTask_ServiceArmReset()
     if (rawAreaTravelPending)
     {
         rawAreaTravelPending = false;
-        rawAreaTravelActive = true;
         FinalTask_BeginRawPickupTravel();
-    }
-    if (rawAreaTravelActive)
-    {
-        FinalTask_ServiceRawPickupTravel();
-        if (FinalTask_RawPickupTravelComplete())
-        {
-            rawAreaTravelActive = false;
-        }
         return;
     }
     serviceDigitAreaTravel();
@@ -948,7 +935,7 @@ bool FinalTask_ArmResetComplete()
         digitAreaTravelState == DigitAreaTravelState::Failed;
     return areaResetBackend == AreaResetBackend::None &&
            !digitAreaResetActive && !baseOnlyResetActive && travelComplete &&
-           !rawAreaTravelPending && !rawAreaTravelActive;
+           !rawAreaTravelPending;
 }
 
 void FinalTask_MoveBaseTo(float angleTenthDegree)
@@ -1096,7 +1083,10 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
                              ? "COARSE DIGIT SEARCH: M6 side extension(0.1mm)="
                              : "TEMP DIGIT SEARCH: M6 side extension(0.1mm)=");
             Serial.println(sideM6Extension);
-            digitsLocated = locateAllDigitPoses(poses, sideM6Extension);
+            const auto &digit1Compensation = pickBack
+                ? Digit1PredictionConfig::Coarse::VALUE
+                : Digit1PredictionConfig::Temporary::VALUE;
+            digitsLocated = locateAllDigitPoses(poses, sideM6Extension, digit1Compensation);
         }
         // 补光灯只服务于数字识别；无论成功或超时，识别结束后都必须关闭。
         setCameraFillLight(false);

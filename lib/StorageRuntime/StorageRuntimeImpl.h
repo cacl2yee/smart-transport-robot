@@ -158,12 +158,15 @@ uint32_t phaseDelayMs(uint32_t baseMs)
 
 uint16_t phaseVelocity(uint16_t baseVelocity)
 {
+    // 取消60000软件上限；仅保留16位协议字段边界，防止时间缩放后回绕。
     return static_cast<uint16_t>(std::clamp(
-        lroundf(baseVelocity / activeTimeCoefficient), 1L, 60000L));
+        lroundf(baseVelocity / activeTimeCoefficient), 1L,
+        static_cast<long>(UINT16_MAX)));
 }
 
 uint8_t phaseAcceleration(uint16_t baseAcceleration)
 {
+    // 加速度是8位协议档位，超过255不能直接编码，必须避免截断回绕。
     const float scaled = baseAcceleration /
                          (activeTimeCoefficient *
                           activeTimeCoefficient);
@@ -205,13 +208,11 @@ public:
         targetAngle = std::clamp(targetAngle,
                                  Config::BASE_MIN_ANGLE,
                                  Config::BASE_MAX_ANGLE);
-        stepper.setMaxSpeed(std::min(
-            activeActionMotion->m5MaxSpeed / activeTimeCoefficient,
-            60000.0f));
-        stepper.setAcceleration(std::min(
+        stepper.setMaxSpeed(
+            activeActionMotion->m5MaxSpeed / activeTimeCoefficient);
+        stepper.setAcceleration(
             activeActionMotion->m5Acceleration /
-                (activeTimeCoefficient * activeTimeCoefficient),
-            60000.0f));
+                (activeTimeCoefficient * activeTimeCoefficient));
         const long targetPulses = lroundf(
             targetAngle * Config::BASE_PULSES_PER_TENTH_DEGREE);
         Serial.print("MOVE M5 target(0.1deg)=");

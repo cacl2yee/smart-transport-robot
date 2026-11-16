@@ -62,8 +62,6 @@ constexpr float MAX_TIME_COEFFICIENT = 10.0f;
 // 以下参数参考已成功运行的visual_pick_to_tray_debug运动配置。
 // -------------------- M7各动作独立速度/加速度 --------------------
 // 速度越大运行越快；加速度越大启停越急。TTL加速度为uint8_t，最大值255。
-constexpr uint16_t M7_REFERENCE_VELOCITY = ArmActionConfig::RawPick::M7_SCAN_VELOCITY; // [实机必调] 下降到固定坐标/半高识别位置
-constexpr uint16_t M7_REFERENCE_ACCELERATION = ArmActionConfig::RawPick::M7_SCAN_ACCELERATION;
 constexpr uint16_t M7_PICK_VELOCITY = ArmActionConfig::RawPick::M7_PICK_VELOCITY; // [实机必调] 从识别高度下降到原料抓取高度
 constexpr uint16_t M7_PICK_ACCELERATION = ArmActionConfig::RawPick::M7_PICK_ACCELERATION;
 constexpr uint16_t M7_STORAGE_PLACE_VELOCITY =
@@ -83,11 +81,12 @@ constexpr uint8_t HORIZONTAL_POSITIVE_DIRECTION = 0;
 constexpr uint32_t HORIZONTAL_SETTLE_MS = ArmActionConfig::RawPick::M6_SETTLE_MS; // ID6动作等待，单次视觉校准后使用
 
 constexpr float VERTICAL_HIGH_POSITION = 0.0f;
-constexpr float PICK_REFERENCE_POSITION = ArmActionConfig::RawPick::M7_SCAN_POSITION_TENTH_MM; // [实机必调] 初始识别并固定夹取坐标的ID7高度，原425减20mm
+static_assert(ArmActionConfig::RawPick::M7_SCAN_POSITION_TENTH_MM == VERTICAL_HIGH_POSITION,
+              "Raw material recognition must use the M7 high position");
 constexpr float HORIZONTAL_MIN_POSITION =
     ArmConfig::M6_MIN_POSITION_TENTH_MM;
 constexpr float HORIZONTAL_MAX_POSITION = 1500.0f;
-constexpr uint32_t VISION_SETTLE_MS = ArmActionConfig::RawPick::VISION_SETTLE_MS; // [实机必调] 半高视觉修正后的等待时间
+constexpr uint32_t VISION_SETTLE_MS = ArmActionConfig::RawPick::VISION_SETTLE_MS; // [实机必调] 高位视觉修正后的等待时间
 constexpr uint32_t MATERIAL_SEARCH_TIMEOUT_MS = ArmActionConfig::RawPick::MATERIAL_SEARCH_TIMEOUT_MS; // 按键后等待首次识别的最长时间
 constexpr float REFERENCE_CENTER_RADIUS_PX = ArmActionConfig::RawPick::REFERENCE_CENTER_RADIUS_PX; // [实机必调] 首件圆心距相机中心不超过此值才开始稳定计时
 constexpr float REFERENCE_STABILITY_DELTA_PX = ArmActionConfig::RawPick::REFERENCE_STABILITY_DELTA_PX; // [实机必调] 首件圆心在稳定计时期间允许的最大漂移
@@ -176,12 +175,15 @@ uint16_t phaseServoTimeMs(uint16_t baseMs)
 
 uint16_t phaseVelocity(uint16_t baseVelocity)
 {
+    // 取消60000软件上限；仅保留16位协议字段边界，防止时间缩放后回绕。
     return static_cast<uint16_t>(std::clamp(
-        lroundf(baseVelocity / activeTimeCoefficient), 1L, 60000L));
+        lroundf(baseVelocity / activeTimeCoefficient), 1L,
+        static_cast<long>(UINT16_MAX)));
 }
 
 uint8_t phaseAcceleration(uint16_t baseAcceleration)
 {
+    // 加速度是8位协议档位，超过255不能直接编码，必须避免截断回绕。
     const float scaled = baseAcceleration /
                          (activeTimeCoefficient * activeTimeCoefficient);
     return static_cast<uint8_t>(std::clamp(lroundf(scaled), 1L, 255L));
@@ -235,12 +237,11 @@ public:
 
     void startMoveTo(float targetAngle)
     {
-        stepper.setMaxSpeed(std::min(
-            activeActionMotion->m5MaxSpeed / activeTimeCoefficient, 60000.0f));
-        stepper.setAcceleration(std::min(
+        stepper.setMaxSpeed(
+            activeActionMotion->m5MaxSpeed / activeTimeCoefficient);
+        stepper.setAcceleration(
             activeActionMotion->m5Acceleration /
-                (activeTimeCoefficient * activeTimeCoefficient),
-            60000.0f));
+                (activeTimeCoefficient * activeTimeCoefficient));
         targetAngle = std::clamp(targetAngle,
                                  Config::BASE_MIN_ANGLE,
                                  Config::BASE_MAX_ANGLE);
@@ -847,15 +848,12 @@ void openRawPickGripper()
 
 bool pickRecognizedMaterial(uint8_t expectedColor,
                             uint8_t storageSlotNumber,
-                            bool keepPreparedGripperAngle = false,
-                            bool keepPreparedReferenceHeight = false)
+                            bool keepPreparedGripperAngle = false)
 {
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
         ArmActionConfig::RawPick::MOTION);
     setTimeCoefficient(Config::PICKUP_TIME_COEFFICIENT);
     const bool usePickupReference = pickupReferenceValid;
-    const bool useTravelReferenceHeight = keepPreparedReferenceHeight &&
-        fabsf(verticalCommandPosition - Config::PICK_REFERENCE_POSITION) <= 0.5f;
     const uint32_t pickupPhaseStartedAt = millis();
     uint8_t state = 0x00;
     uint32_t detectedAt = 0;
@@ -876,6 +874,17 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
         case 0x00:
         {
             Serial.println("STATE 0x00: prepare pickup pose");
+            // 所有识别和M5/M6对准都在M7最高位进行；只有确认目标颜色后才下降。
+            if (fabsf(verticalCommandPosition - Config::VERTICAL_HIGH_POSITION) > 0.5f)
+            {
+                moveVertical(Config::VERTICAL_HIGH_POSITION,
+                             activeActionMotion->m7LiftVelocity,
+                             activeActionMotion->m7LiftAcceleration);
+                if (!waitVerticalArrival())
+                {
+                    return false;
+                }
+            }
             if (keepPreparedGripperAngle)
             {
                 // 第二轮首件已在进入原料区时张到-90度，此处保持该角度。
@@ -890,7 +899,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
             if (usePickupReference)
             {
                 // 上一件放料结束时ID7已在高位，M5/M6直接从盘位坐标转到首件固定坐标。
-                Serial.println("NEXT MATERIAL: move directly to fixed half-height pose");
+                Serial.println("NEXT MATERIAL: move directly to fixed high recognition pose");
                 Serial.print("FIXED PICK COORDINATE: M5(0.1deg)=");
                 Serial.print(pickupReferenceBaseAngle);
                 Serial.print(", ID6(0.1mm)=");
@@ -898,34 +907,12 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 baseAxis.moveTo(pickupReferenceBaseAngle);
                 moveHorizontal(pickupReferenceHorizontalPosition);
             }
-            else if (!useTravelReferenceHeight)
-            {
-                Serial.println("FIRST MATERIAL: lower to half height before initial M6 position");
-            }
-            if (useTravelReferenceHeight)
-            {
-                Serial.println("RAW ARRIVAL: keep travel recognition height for first material");
-            }
-            else
-            {
-                const float halfPickPosition = Config::PICK_REFERENCE_POSITION;
-                Serial.println("ZERO HEIGHT: no vision correction");
-                Serial.print("ZERO HEIGHT: lower directly to half pickup depth=");
-                Serial.println(halfPickPosition);
-                moveVertical(halfPickPosition,
-                             Config::M7_REFERENCE_VELOCITY,
-                             Config::M7_REFERENCE_ACCELERATION);
-                if (!waitVerticalArrival())
-                {
-                    return false;
-                }
-            }
             if (!usePickupReference)
             {
                 moveHorizontal(Config::HORIZONTAL_INITIAL_POSITION);
             }
             camera.discard();
-            // 途中只预降到识别高度，所有物料都先识别，再下降至夹取深度。
+            // 保持最高位识别并建立参考；不发送中间高度下降命令。
             state = 0x18;
             break;
         }
@@ -939,7 +926,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                     millis() - referenceLastFrameAt > Config::REFERENCE_FRAME_GAP_MS)
                 {
                     referenceStabilityStarted = false;
-                    Serial.println("HALF HEIGHT: frame gap, restart stability timer");
+                    Serial.println("HIGH POSITION: frame gap, restart stability timer");
                 }
                 break;
             }
@@ -969,7 +956,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                     now - lastDistantCorrectionAt >=
                         Config::REFERENCE_DISTANT_REFRESH_MS)
                 {
-                    Serial.print("HALF HEIGHT: timed distant correction, radius(px)=");
+                    Serial.print("HIGH POSITION: timed distant correction, radius(px)=");
                     Serial.println(centerDistancePx);
                     applyVisionCorrection(moveXmm, moveYmm);
                     camera.discard();
@@ -978,7 +965,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 }
                 break;
             }
-            Serial.print("HALF HEIGHT: color arrived: ");
+            Serial.print("HIGH POSITION: color arrived: ");
             Serial.print(colorName(frame.color));
             Serial.print("; vision X/Y(mm)=");
             Serial.print(moveXmm);
@@ -989,7 +976,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 if (centerDistancePx > Config::REFERENCE_CENTER_RADIUS_PX)
                 {
                     referenceStabilityStarted = false;
-                    Serial.print("HALF HEIGHT: center distance(px)=");
+                    Serial.print("HIGH POSITION: center distance(px)=");
                     Serial.print(centerDistancePx);
                     Serial.println("; correct M5/ID6 and restart stability timer");
                     applyVisionCorrection(moveXmm, moveYmm);
@@ -1003,7 +990,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                     referenceAnchorDx = frame.dx;
                     referenceAnchorDy = frame.dy;
                     referenceStabilityStartedAt = millis();
-                    Serial.println("HALF HEIGHT: centered; start stability timer");
+                    Serial.println("HIGH POSITION: centered; start stability timer");
                     break;
                 }
 
@@ -1017,7 +1004,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                     referenceAnchorDx = frame.dx;
                     referenceAnchorDy = frame.dy;
                     referenceStabilityStartedAt = millis();
-                    Serial.print("HALF HEIGHT: center changed(px)=");
+                    Serial.print("HIGH POSITION: center changed(px)=");
                     Serial.print(stabilityDeltaPx);
                     Serial.println("; restart stability timer");
                     break;
@@ -1032,11 +1019,11 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 pickupReferenceBaseAngle = baseAxis.position();
                 pickupReferenceHorizontalPosition = horizontalCommandPosition;
                 pickupReferenceValid = true;
-                Serial.print("PICKUP REFERENCE SAVED AT HALF HEIGHT: M5(0.1deg)=");
+                Serial.print("PICKUP REFERENCE SAVED AT HIGH POSITION: M5(0.1deg)=");
                 Serial.print(pickupReferenceBaseAngle);
                 Serial.print(", ID6(0.1mm)=");
                 Serial.println(pickupReferenceHorizontalPosition);
-                Serial.print("REFERENCE FIXED AT HALF HEIGHT: wait required color ");
+                Serial.print("REFERENCE FIXED AT HIGH POSITION: wait required color ");
                 Serial.println(colorName(expectedColor));
                 camera.discard();
                 state = 0x24;
@@ -1048,7 +1035,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 {
                     break;
                 }
-                Serial.println("HALF HEIGHT: color arrived; keep first material coordinate");
+                Serial.println("HIGH POSITION: color arrived; keep first material coordinate");
             }
 
             if (!pickupReferenceValid)
@@ -1056,7 +1043,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 Serial.println("PICK ERROR: reference coordinate is not fixed; block final descent");
                 return false;
             }
-            Serial.println("HALF HEIGHT: lower to final pickup depth");
+            Serial.println("HIGH POSITION: lower to final pickup depth");
             moveVertical(Config::VERTICAL_PICK_POSITION,
                          Config::M7_PICK_VELOCITY,
                          Config::M7_PICK_ACCELERATION);
@@ -1068,139 +1055,6 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
             closeGripperAndWait();
             Serial.print("DETECTION TO GRIP(ms)=");
             Serial.println(millis() - detectedAt);
-            state = 0x33;
-            break;
-        }
-
-        case 0x22:
-        {
-            VisionFrame frame;
-            if (!camera.poll(frame))
-            {
-                if (!usePickupReference && referenceStabilityStarted &&
-                    millis() - referenceLastFrameAt > Config::REFERENCE_FRAME_GAP_MS)
-                {
-                    referenceStabilityStarted = false;
-                    Serial.println("REFERENCE: frame gap, restart stability timer");
-                }
-                break;
-            }
-
-            if (frame.color < 1 || frame.color > 6 ||
-                (usePickupReference && frame.color != expectedColor))
-            {
-                break;
-            }
-
-            if (detectedAt == 0)
-            {
-                detectedAt = millis();
-            }
-            referenceLastFrameAt = millis();
-
-            const float scale = updateVisionScale(
-                verticalCommandPosition / 10.0f);
-            const float moveXmm = frame.dx * scale;
-            const float moveYmm = frame.dy * scale;
-            const float centerDistancePx = sqrtf(
-                static_cast<float>(frame.dx * frame.dx + frame.dy * frame.dy));
-
-            Serial.print("PICKUP DEPTH vision X/Y(mm)=");
-            Serial.print(moveXmm);
-            Serial.print('/');
-            Serial.println(moveYmm);
-            if (!usePickupReference)
-            {
-                if (centerDistancePx > Config::REFERENCE_DISTANT_RADIUS_PX)
-                {
-                    referenceStabilityStarted = false;
-                    const uint32_t now = millis();
-                    if (!distantCorrectionStarted ||
-                        now - lastDistantCorrectionAt >=
-                            Config::REFERENCE_DISTANT_REFRESH_MS)
-                    {
-                        Serial.print("REFERENCE: timed distant correction, radius(px)=");
-                        Serial.println(centerDistancePx);
-                        applyVisionCorrection(moveXmm, moveYmm);
-                        camera.discard();
-                        distantCorrectionStarted = true;
-                        lastDistantCorrectionAt = millis();
-                    }
-                    break;
-                }
-
-                if (centerDistancePx > Config::REFERENCE_CENTER_RADIUS_PX)
-                {
-                    referenceStabilityStarted = false;
-                    Serial.print("REFERENCE: center distance(px)=");
-                    Serial.print(centerDistancePx);
-                    Serial.println("; correct M5/ID6 and restart stability timer");
-                    applyVisionCorrection(moveXmm, moveYmm);
-                    camera.discard();
-                    break;
-                }
-
-                if (!referenceStabilityStarted)
-                {
-                    referenceStabilityStarted = true;
-                    referenceAnchorDx = frame.dx;
-                    referenceAnchorDy = frame.dy;
-                    referenceStabilityStartedAt = millis();
-                    Serial.println("REFERENCE: centered; start stability timer");
-                    break;
-                }
-
-                const float stabilityDeltaPx = sqrtf(
-                    static_cast<float>((frame.dx - referenceAnchorDx) *
-                                           (frame.dx - referenceAnchorDx) +
-                                       (frame.dy - referenceAnchorDy) *
-                                           (frame.dy - referenceAnchorDy)));
-                if (stabilityDeltaPx > Config::REFERENCE_STABILITY_DELTA_PX)
-                {
-                    referenceAnchorDx = frame.dx;
-                    referenceAnchorDy = frame.dy;
-                    referenceStabilityStartedAt = millis();
-                    Serial.print("REFERENCE: center changed(px)=");
-                    Serial.print(stabilityDeltaPx);
-                    Serial.println("; restart stability timer");
-                    break;
-                }
-
-                if (millis() - referenceStabilityStartedAt <
-                    Config::REFERENCE_STABLE_TIME_MS)
-                {
-                    break;
-                }
-
-                pickupReferenceBaseAngle = baseAxis.position();
-                pickupReferenceHorizontalPosition = horizontalCommandPosition;
-                pickupReferenceValid = true;
-                Serial.print("PICKUP REFERENCE SAVED: M5(0.1deg)=");
-                Serial.print(pickupReferenceBaseAngle);
-                Serial.print(", ID6(0.1mm)=");
-                Serial.println(pickupReferenceHorizontalPosition);
-                Serial.print("REFERENCE FIXED: wait required color ");
-                Serial.println(colorName(expectedColor));
-                camera.discard();
-                state = 0x24;
-                break;
-            }
-            else
-            {
-                if (centerDistancePx > Config::PICK_COLOR_CENTER_RADIUS_PX)
-                {
-                    break;
-                }
-                Serial.println("PICKUP DEPTH: target color arrived; use first material coordinate");
-            }
-            Serial.println("STATE 0x22: close ID4 gripper immediately");
-            closeGripperAndWait();
-            Serial.print("DETECTION TO GRIP(ms)=");
-            Serial.println(millis() - detectedAt);
-            if (millis() - detectedAt > Config::DETECTION_TO_GRIP_LIMIT_MS)
-            {
-                Serial.println("WARNING: detection-to-grip exceeded 10 seconds");
-            }
             state = 0x33;
             break;
         }

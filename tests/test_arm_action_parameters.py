@@ -66,7 +66,7 @@ class ArmActionParametersTest(unittest.TestCase):
 
     def test_existing_action_defaults_are_preserved(self):
         self.compile_contract([
-            "RawPick::M7_SCAN_POSITION_TENTH_MM == 225.0f",
+            "RawPick::M7_SCAN_POSITION_TENTH_MM == 0.0f",
             "RawPick::M7_PICK_POSITION_TENTH_MM == 650.0f",
             "RawPick::M7_PICK_VELOCITY == 34464",
             "RawPick::M6_ACCELERATION == 44",

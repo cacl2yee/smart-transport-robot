@@ -21,7 +21,7 @@ void FinalTask_BeginDigitAreaTravel(bool reuseTemporaryCoordinates = false,
 bool FinalTask_PrepareDigitAreaOnArrival();
 
 // 首次扫码完成后去原料区、第一批暂存后返回原料区时排队。
-// Service等待M5/M6/M7复位后异步降到原料识别高度，ID5保持出口复位角。
+// Service等待M5/M6/M7复位后绑定原料区控制对象，M7保持最高位、ID5保持出口复位角。
 void FinalTask_BeginRawAreaTravel();
 bool FinalTask_RawPickupTravelReady();
 
