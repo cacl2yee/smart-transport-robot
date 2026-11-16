@@ -601,8 +601,8 @@ void moveArmToWorkArea(RoutePointId point)
     {
         if (arm.rawPickupTravelReady())
         {
-            // 途中已先回M5工作零位再降好M7，不能调用收纳接口把M7重新抬高。
-            Serial.println("ARM WORK ZERO: keep raw travel recognition height");
+            // 途中已回M5工作零位并绑定原料控制对象，M7保持最高位识别。
+            Serial.println("ARM WORK ZERO: keep prepared raw controllers and high M7 position");
         }
         else
         {
@@ -727,7 +727,7 @@ void beginWorkAreaTaskAfterArrival(RoutePointId point)
 void beginStraightDepartureToNextPoint()
 {
     // 二维码任务码确认后、离开首轮地图中心去原料区时先回M5工作零位。
-    // M7下降排在M5完成后，避免在135度收纳位下降；扫码路段仍保持原姿态。
+    // 原料控制对象绑定排在M5完成后，M7保持最高位；扫码路段仍保持原姿态。
     const bool leavingFirstCenterForRaw =
         taskCodeReady && routeIndex + 1 < ROUTE_COUNT &&
         ROUTE[routeIndex].point == POINT_CENTER &&

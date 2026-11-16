@@ -1,5 +1,6 @@
 // PutTest reuses the verified PickStorageTest hardware configuration and motion helpers.
 #include "VisionConfig.h"
+#include "Digit1PredictionConfig.h"
 #define PICK_STORAGE_TEST
 #define setup storageTestSetup
 #define loop storageTestLoop
@@ -350,7 +351,8 @@ void recordCurrentPutPose(uint8_t digit, RecordedPutPose &pose,
 
 bool predictDigit1Pose(const RecordedPutPose &digit2,
                        const RecordedPutPose &digit3,
-                       RecordedPutPose &digit1)
+                       RecordedPutPose &digit1,
+                       const Digit1PredictionConfig::Compensation &compensation)
 {
     // M5/M6是以M5旋转轴为原点的极坐标。先转换到地面平面坐标，
     // 使用“数字2是数字1和数字3的中点”计算P1=2*P2-P3，再转回M5/M6。
@@ -408,9 +410,9 @@ bool predictDigit1Pose(const RecordedPutPose &digit2,
 
     // 几何预测完成后分别叠加M5角度和M6长度补偿，再检查最终目标限位。
     const float compensatedBase =
-        geometricBase + VisionConfig::DIGIT1_PREDICT_M5_COMPENSATION_TENTH_DEG;
+        geometricBase + compensation.m5TenthDeg;
     const float calculatedHorizontal =
-        geometricHorizontal + VisionConfig::DIGIT1_PREDICT_M6_COMPENSATION_TENTH_MM;
+        geometricHorizontal + compensation.m6TenthMm;
     // 预测伸长量超过M6正向限位时，取计算值与上限中的较小值继续放置。
     // 负向仍严格遵守-5 mm软件限位，禁止用截断掩盖异常预测。
     const float limitedHorizontal =
@@ -446,9 +448,9 @@ bool predictDigit1Pose(const RecordedPutPose &digit2,
     Serial.print('/');
     Serial.println(geometricHorizontal);
     Serial.print("DIGIT 1 COMPENSATION M5/M6=");
-    Serial.print(VisionConfig::DIGIT1_PREDICT_M5_COMPENSATION_TENTH_DEG);
+    Serial.print(compensation.m5TenthDeg);
     Serial.print('/');
-    Serial.println(VisionConfig::DIGIT1_PREDICT_M6_COMPENSATION_TENTH_MM);
+    Serial.println(compensation.m6TenthMm);
     Serial.print("DIGIT 1 PREDICTED: digit/M5/M6/ID7=");
     Serial.print(digit1.digit);
     Serial.print('/');
@@ -564,7 +566,8 @@ bool locateDigit2Pose(RecordedPutPose &digit2Pose)
 
 bool locateAllDigitPoses(
     RecordedPutPose poses[4],
-    float sideM6Extension = Config::PUT_SIDE_M6_EXTENSION)
+    float sideM6Extension,
+    const Digit1PredictionConfig::Compensation &compensation)
 {
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
         ArmActionConfig::DigitScan::MOTION);
@@ -595,7 +598,7 @@ bool locateAllDigitPoses(
     baseAxis.moveTo(0.0f);
 
     // 数字1不再进行相机识别、短时确认或微调；放置和夹回直接使用预测姿态。
-    if (!predictDigit1Pose(poses[2], poses[3], poses[1]))
+    if (!predictDigit1Pose(poses[2], poses[3], poses[1], compensation))
     {
         return false;
     }
@@ -734,7 +737,8 @@ void runPutTestOnce()
 {
     runArmSelfTest();
     RecordedPutPose poses[4];
-    if (!locateAllDigitPoses(poses))
+    if (!locateAllDigitPoses(poses, Config::PUT_SIDE_M6_EXTENSION,
+                            Digit1PredictionConfig::PutTest::VALUE))
     {
         resetArmToHighZero();
         return;

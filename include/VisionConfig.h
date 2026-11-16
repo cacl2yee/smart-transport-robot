@@ -39,20 +39,8 @@ constexpr uint8_t FILL_LIGHT_ON = 0x01;
 constexpr uint8_t FILL_LIGHT_OFF = 0x00;
 constexpr uint8_t FILL_LIGHT_TAIL = 0x5A;
 
-// -------------------- 数字1预测坐标补偿 --------------------
-// [实机必调]
-// 作用：数字1由数字2、3几何预测后，额外修正M5底座角度。
-// 单位：0.1 degree；正值增大M5目标角，负值减小M5目标角。
-// 风险：绝对值过大会使夹爪偏离数字中心或超过M5软件限位。
-// 已验证值：0（保持原预测行为）。
-constexpr float DIGIT1_PREDICT_M5_COMPENSATION_TENTH_DEG = -15.0f;
-
-// [实机必调]
-// 作用：数字1由数字2、3几何预测后，额外修正M6水平伸长位置。
-// 单位：0.1 mm；正值使M6继续伸长，负值使M6向内收回。
-// 风险：绝对值过大会偏离数字中心或碰撞M6机械行程端点。
-// 已验证值：0（保持原预测行为）。
-constexpr float DIGIT1_PREDICT_M6_COMPENSATION_TENTH_MM = 27.0f;
+// 数字1由2、3推算后的M5/M6补偿已独立到Digit1PredictionConfig.h，
+// 粗加工Coarse、第一轮暂存Temporary、独立PutTest分别调节。
 } // namespace VisionConfig
 
 #endif

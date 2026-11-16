@@ -23,12 +23,12 @@ CAR_GOAL_POINT MoveSquenceStart1Round1[] = {
     {2220, QR_ZONE_Y, M_PI / 2, 250, 2, 120, 2},
     {RAW_ZONE_X + 20, RAW_ZONE_Y - 15, M_PI, 220, 2, 120, 2},
     {RAW_ZONE_X + 60, COARSE_ZONE_Y , 0, 120, 2, 80, 2},
-    {TEMPORARY_ZONE_X , TEMPORARY_ZONE_Y - 10 , -M_PI / 2, 150, 2, 80, 2},
+    {TEMPORARY_ZONE_X + 10 , TEMPORARY_ZONE_Y - 10 , -M_PI / 2, 150, 2, 80, 2},
     {MAP_CENTER, MAP_CENTER, M_PI / 2, 300, 2, 150, 2},
     {2250, QR_ZONE_Y, M_PI / 2, 220, 2, 100, 2},
     {2220, 2245, M_PI / 2, 220, 2, 100, 2},
     {TEMPORARY_ZONE_X + 20, COARSE_ZONE_Y - 10, M_PI / 2, 220, 2, 100, 2},
-    {TEMPORARY_ZONE_X - 20, RAW_ZONE_Y - 200, M_PI / 2, 220, 2, 100, 2}};
+    {TEMPORARY_ZONE_X - 10, RAW_ZONE_Y - 200, M_PI / 2, 220, 2, 100, 2}};
 
 CAR_GOAL_POINT MoveSquenceStart1Round2[] = {
     {2220, 2175, M_PI / 2, 300, 2, 150, 2},
