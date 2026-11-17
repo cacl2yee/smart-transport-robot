@@ -8,6 +8,8 @@
 #include <FashionStar_UartServo.h>
 #include "ArmConfig.h"
 #include "TTL_STEPPER.h"
+#include "RawMaterialMemory.h"
+#include "RawMaterialPositioning.h"
 
 namespace Config
 {
@@ -85,7 +87,7 @@ static_assert(ArmActionConfig::RawPick::M7_SCAN_POSITION_TENTH_MM == VERTICAL_HI
               "Raw material recognition must use the M7 high position");
 constexpr float HORIZONTAL_MIN_POSITION =
     ArmConfig::M6_MIN_POSITION_TENTH_MM;
-constexpr float HORIZONTAL_MAX_POSITION = 1500.0f;
+constexpr float HORIZONTAL_MAX_POSITION = RawMaterialPositionConfig::M6_MAX_POSITION_TENTH_MM;
 constexpr uint32_t VISION_SETTLE_MS = ArmActionConfig::RawPick::VISION_SETTLE_MS; // [实机必调] 高位视觉修正后的等待时间
 constexpr uint32_t MATERIAL_SEARCH_TIMEOUT_MS = ArmActionConfig::RawPick::MATERIAL_SEARCH_TIMEOUT_MS; // 按键后等待首次识别的最长时间
 constexpr float REFERENCE_CENTER_RADIUS_PX = ArmActionConfig::RawPick::REFERENCE_CENTER_RADIUS_PX; // [实机必调] 首件圆心距相机中心不超过此值才开始稳定计时
@@ -304,6 +306,49 @@ struct VisionFrame
     int dy = 0;
     uint8_t color = 0;
 };
+
+RawMaterialMemory::Memory rawMaterialMemory;
+RawMaterialMemory::Listener rawMaterialMemoryListener = nullptr;
+RawMaterialPositioning::Positions rawMaterialPositions;
+
+RawMaterialPositioning::Limits rawMaterialPositionLimits()
+{
+    return {Config::BASE_MIN_ANGLE, Config::BASE_MAX_ANGLE,
+            Config::HORIZONTAL_MIN_POSITION, Config::HORIZONTAL_MAX_POSITION};
+}
+
+void publishRawMaterialMemory()
+{
+    if (!RawMaterialMemoryConfig::ENABLED) return;
+    const auto &memory = rawMaterialMemory.snapshot();
+    Serial.print("RAW MEMORY previous/current/next=");
+    Serial.print(memory.previous.color); Serial.print('/');
+    Serial.print(memory.current.color); Serial.print('/'); Serial.println(memory.next.color);
+    if (rawMaterialMemoryListener) rawMaterialMemoryListener(memory);
+}
+
+void beginRawMaterialMemory(const uint8_t colors[3])
+{
+    rawMaterialMemory.reset(colors);
+    rawMaterialPositions.reset();
+    publishRawMaterialMemory();
+}
+
+void observeRawMaterialMemory(const VisionFrame &frame)
+{
+    if (pickupReferenceValid && rawMaterialMemory.observe(frame.color, frame.dx, frame.dy, millis()))
+        publishRawMaterialMemory();
+}
+
+void confirmRawMaterialMemoryForGrip(uint8_t color)
+{
+    if (rawMaterialMemory.confirmColor(color)) publishRawMaterialMemory();
+}
+
+void markRawMaterialMemoryPicked(uint8_t color, uint8_t storageSlot)
+{
+    if (rawMaterialMemory.markPicked(color, storageSlot)) publishRawMaterialMemory();
+}
 
 class CameraReceiver
 {
@@ -846,6 +891,8 @@ void openRawPickGripper()
                      ArmActionConfig::RawPick::GRIPPER_OPEN_POWER_MW);
 }
 
+#include "RawMaterialPositionRuntimeImpl.h"
+
 bool pickRecognizedMaterial(uint8_t expectedColor,
                             uint8_t storageSlotNumber,
                             bool keepPreparedGripperAngle = false)
@@ -864,7 +911,23 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
     uint32_t referenceLastFrameAt = 0;
     bool distantCorrectionStarted = false;
     uint32_t lastDistantCorrectionAt = 0;
-    const uint32_t searchStartedAt = millis();
+    uint32_t searchStartedAt = millis();
+
+    const auto pickRememberedNeighbor = [&]() -> RawNeighborResult
+    {
+        const auto result = recognizeRawNeighbor(expectedColor);
+        if (result != RawNeighborResult::Ready) return result;
+        Serial.println("RAW SITE: target recognized at fixed pose, use original M7 pickup");
+        confirmRawMaterialMemoryForGrip(expectedColor);
+        moveVertical(Config::VERTICAL_PICK_POSITION,
+                     Config::M7_PICK_VELOCITY, Config::M7_PICK_ACCELERATION);
+        if (!waitVerticalArrival()) return RawNeighborResult::Failed;
+        closeGripperAndWait();
+        markRawMaterialMemoryPicked(expectedColor, storageSlotNumber);
+        state = 0x33;
+        searchStartedAt = millis(); // 邻位独立识别完成后，保证原入盘阶段可正常执行。
+        return RawNeighborResult::Ready;
+    };
 
     camera.discard();
     while (millis() - searchStartedAt < Config::MATERIAL_SEARCH_TIMEOUT_MS)
@@ -898,6 +961,9 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
             }
             if (usePickupReference)
             {
+                const auto neighbor = pickRememberedNeighbor();
+                if (neighbor == RawNeighborResult::Ready) break;
+                if (neighbor == RawNeighborResult::Failed) return false;
                 // 上一件放料结束时ID7已在高位，M5/M6直接从盘位坐标转到首件固定坐标。
                 Serial.println("NEXT MATERIAL: move directly to fixed high recognition pose");
                 Serial.print("FIXED PICK COORDINATE: M5(0.1deg)=");
@@ -906,6 +972,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 Serial.println(pickupReferenceHorizontalPosition);
                 baseAxis.moveTo(pickupReferenceBaseAngle);
                 moveHorizontal(pickupReferenceHorizontalPosition);
+                if (RawMaterialPositionConfig::ENABLED) focusRawMaterialSite(RawMaterialMemory::Site::Anchor);
             }
             if (!usePickupReference)
             {
@@ -929,6 +996,17 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                     Serial.println("HIGH POSITION: frame gap, restart stability timer");
                 }
                 break;
+            }
+            // 记忆先读取所有颜色，不能被后面的“仅接受任务目标色”过滤掉。
+            // 默认只更新记忆；启用邻位功能后才按记忆选择另一个识别位置。
+            observeRawMaterialMemory(frame);
+            if (RawMaterialPositionConfig::ENABLED && pickupReferenceValid &&
+                !(frame.color == expectedColor && RawMaterialPositioning::centered(
+                    frame.dx, frame.dy, Config::PICK_COLOR_CENTER_RADIUS_PX, false)))
+            {
+                const auto neighbor = pickRememberedNeighbor();
+                if (neighbor == RawNeighborResult::Ready) break;
+                if (neighbor == RawNeighborResult::Failed) return false;
             }
             if (frame.color < 1 || frame.color > 6 ||
                 (usePickupReference && frame.color != expectedColor))
@@ -1019,6 +1097,11 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 pickupReferenceBaseAngle = baseAxis.position();
                 pickupReferenceHorizontalPosition = horizontalCommandPosition;
                 pickupReferenceValid = true;
+                rawMaterialPositions.lock(RawMaterialMemory::Site::Anchor,
+                    {pickupReferenceBaseAngle, pickupReferenceHorizontalPosition}, rawMaterialPositionLimits());
+                if (rawMaterialMemory.fixReference(frame.color, pickupReferenceBaseAngle,
+                                                   pickupReferenceHorizontalPosition))
+                    publishRawMaterialMemory();
                 Serial.print("PICKUP REFERENCE SAVED AT HIGH POSITION: M5(0.1deg)=");
                 Serial.print(pickupReferenceBaseAngle);
                 Serial.print(", ID6(0.1mm)=");
@@ -1044,6 +1127,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 return false;
             }
             Serial.println("HIGH POSITION: lower to final pickup depth");
+            confirmRawMaterialMemoryForGrip(expectedColor);
             moveVertical(Config::VERTICAL_PICK_POSITION,
                          Config::M7_PICK_VELOCITY,
                          Config::M7_PICK_ACCELERATION);
@@ -1053,6 +1137,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
             }
             Serial.println("TARGET READY: close ID4 gripper without a second low-position wait");
             closeGripperAndWait();
+            markRawMaterialMemoryPicked(expectedColor, storageSlotNumber);
             Serial.print("DETECTION TO GRIP(ms)=");
             Serial.println(millis() - detectedAt);
             state = 0x33;
@@ -1062,7 +1147,20 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
         case 0x24:
         {
             VisionFrame frame;
-            if (!camera.poll(frame) || frame.color != expectedColor)
+            if (!camera.poll(frame))
+            {
+                break;
+            }
+            observeRawMaterialMemory(frame);
+            if (RawMaterialPositionConfig::ENABLED &&
+                !(frame.color == expectedColor && RawMaterialPositioning::centered(
+                    frame.dx, frame.dy, Config::PICK_COLOR_CENTER_RADIUS_PX, false)))
+            {
+                const auto neighbor = pickRememberedNeighbor();
+                if (neighbor == RawNeighborResult::Ready) break;
+                if (neighbor == RawNeighborResult::Failed) return false;
+            }
+            if (frame.color != expectedColor)
             {
                 break;
             }
@@ -1074,6 +1172,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
             }
             Serial.print("PICKUP: required color arrived: ");
             Serial.println(colorName(expectedColor));
+            confirmRawMaterialMemoryForGrip(expectedColor);
             if (fabsf(verticalCommandPosition - Config::VERTICAL_PICK_POSITION) > 0.5f)
             {
                 Serial.println("TARGET READY: lower to final pickup depth and grip");
@@ -1086,6 +1185,7 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 }
             }
             closeGripperAndWait();
+            markRawMaterialMemoryPicked(expectedColor, storageSlotNumber);
             Serial.print("DETECTION TO GRIP(ms)=");
             Serial.println(millis() - detectedAt);
             state = 0x33;
@@ -1195,6 +1295,7 @@ void runOnce()
     pickupReferenceValid = false;
     pickupReferenceBaseAngle = 0.0f;
     pickupReferenceHorizontalPosition = 0.0f;
+    beginRawMaterialMemory(Config::PICK_COLOR_SEQUENCE);
 
     bool pickupPassed = true;
     for (uint8_t slot = 1; slot <= Config::STORAGE_SLOT_COUNT; ++slot)

@@ -3,3 +3,8 @@
 #define ARMTEST_SETUP_NAME RawPickupTest_Setup
 #define ARMTEST_LOOP_NAME RawPickupTest_Loop
 #include "RawPickupRuntimeImpl.h"
+
+void RawPickupTest_SetMemoryListener(RawMaterialMemory::Listener listener)
+{
+    rawMaterialMemoryListener = listener;
+}
