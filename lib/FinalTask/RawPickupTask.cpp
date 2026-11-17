@@ -140,6 +140,7 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
     pickupReferenceValid = false;
     pickupReferenceBaseAngle = 0.0f;
     pickupReferenceHorizontalPosition = 0.0f;
+    beginRawMaterialMemory(colors);
     preserveArmPoseBetweenMaterials = true;
 
     bool passed = true;
@@ -169,4 +170,9 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
     Serial.println(passed ? "=== FINAL RAW PICKUP COMPLETE ==="
                           : "=== FINAL RAW PICKUP FAILED ===");
     return passed;
+}
+
+void FinalTask_SetRawMaterialMemoryListener(RawMaterialMemory::Listener listener)
+{
+    rawMaterialMemoryListener = listener;
 }

@@ -13,6 +13,7 @@
 #include "ArmController.h"
 #include "GripperController.h"
 #include "TaskPlanner.h"
+#include "RawMaterialMemoryDisplay.h"
 
 using namespace MotionConfig;
 using namespace RouteConfig;
@@ -803,6 +804,12 @@ void finishHeadingCorrection()
     }
 }
 
+void showRawMaterialMemory(const RawMaterialMemory::Snapshot &memory)
+{
+    const auto command = RawMaterialMemory::displayCommand(memory);
+    Serial_TJCHMI.print(command.data);
+}
+
 bool grabCurrentRawBatch()
 {
     const uint8_t batch = min<uint8_t>(workAreaVisitCount[0] - 1, 1);
@@ -835,6 +842,7 @@ void RobotApp_Setup()
 {
     Serial.begin(115200);
     Serial_TJCHMI.begin(RobotConfig::DISPLAY_BAUDRATE);
+    FinalTask_SetRawMaterialMemoryListener(showRawMaterialMemory);
     Serial_QR.begin(QR_BAUDRATE);
     delay(200);
     Serial_TJCHMI.print("page prepare\xff\xff\xff");
