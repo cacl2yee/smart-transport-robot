@@ -106,7 +106,7 @@ constexpr float VISION_Y_GAIN = 2.0f;
 constexpr int8_t BASE_DIRECTION_SIGN = 1;
 constexpr int8_t HORIZONTAL_DIRECTION_SIGN = -1;
 constexpr uint32_t VISION_SETTLE_MS = 80;
-constexpr uint32_t MATERIAL_SEARCH_TIMEOUT_MS = 120000;
+constexpr uint32_t MATERIAL_SEARCH_TIMEOUT_MS = 0; // 0=原料区识别/抓取不限时
 constexpr float REFERENCE_CENTER_RADIUS_PX = 15.0f;
 constexpr float REFERENCE_STABILITY_DELTA_PX = 4.0f;
 constexpr float REFERENCE_DISTANT_RADIUS_PX = 17.0f;
@@ -114,7 +114,7 @@ constexpr uint32_t REFERENCE_DISTANT_REFRESH_MS = 700;
 constexpr float PICK_COLOR_CENTER_RADIUS_PX = 28.0f;
 constexpr uint32_t REFERENCE_STABLE_TIME_MS = 90;
 constexpr uint32_t REFERENCE_FRAME_GAP_MS = 150;
-constexpr uint32_t DETECTION_TO_GRIP_LIMIT_MS = 10000;
+constexpr uint32_t DETECTION_TO_GRIP_LIMIT_MS = 0; // 兼容保留，不设置抓取时长上限
 } // namespace RawPick
 
 // 原料夹起后放入储料盘
@@ -126,6 +126,10 @@ constexpr float M5_ACCELERATION_PPS2 = 60000.0f;
 constexpr uint16_t M6_VELOCITY = 6000;
 constexpr uint16_t M6_ACCELERATION = 100;
 constexpr uint32_t M6_SETTLE_MS = 300;
+// 仅原料夹起后、转向储料盘前的M6收回；与伸出/视觉补偿参数独立。
+constexpr uint16_t M6_RETRACT_VELOCITY = 7200; // 原6000，提高20%
+constexpr uint16_t M6_RETRACT_ACCELERATION = 110;
+constexpr uint32_t M6_RETRACT_SETTLE_MS = 270; // 原300，小幅缩短；仍乘本动作时间系数
 constexpr uint16_t M7_LIFT_VELOCITY = 65535;
 constexpr uint16_t M7_LIFT_ACCELERATION = 255;
 constexpr uint32_t M7_SETTLE_MS = 300;

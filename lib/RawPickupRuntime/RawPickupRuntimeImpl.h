@@ -10,6 +10,9 @@
 #include "TTL_STEPPER.h"
 #include "RawMaterialMemory.h"
 #include "RawMaterialPositioning.h"
+#include "RawMaterialChassisAssist.h"
+#include "MoveByPosition.h"
+#include "MotionConfig.h"
 
 namespace Config
 {
@@ -89,7 +92,7 @@ constexpr float HORIZONTAL_MIN_POSITION =
     ArmConfig::M6_MIN_POSITION_TENTH_MM;
 constexpr float HORIZONTAL_MAX_POSITION = RawMaterialPositionConfig::M6_MAX_POSITION_TENTH_MM;
 constexpr uint32_t VISION_SETTLE_MS = ArmActionConfig::RawPick::VISION_SETTLE_MS; // [实机必调] 高位视觉修正后的等待时间
-constexpr uint32_t MATERIAL_SEARCH_TIMEOUT_MS = ArmActionConfig::RawPick::MATERIAL_SEARCH_TIMEOUT_MS; // 按键后等待首次识别的最长时间
+constexpr uint32_t MATERIAL_SEARCH_TIMEOUT_MS = ArmActionConfig::RawPick::MATERIAL_SEARCH_TIMEOUT_MS; // 0=不限时等待原料识别与抓取
 constexpr float REFERENCE_CENTER_RADIUS_PX = ArmActionConfig::RawPick::REFERENCE_CENTER_RADIUS_PX; // [实机必调] 首件圆心距相机中心不超过此值才开始稳定计时
 constexpr float REFERENCE_STABILITY_DELTA_PX = ArmActionConfig::RawPick::REFERENCE_STABILITY_DELTA_PX; // [实机必调] 首件圆心在稳定计时期间允许的最大漂移
 constexpr float REFERENCE_DISTANT_RADIUS_PX = ArmActionConfig::RawPick::REFERENCE_DISTANT_RADIUS_PX; // [实机必调] 首件超过此距离时改为间隔跟随，避免连续追踪干涉物料
@@ -97,7 +100,6 @@ constexpr uint32_t REFERENCE_DISTANT_REFRESH_MS = ArmActionConfig::RawPick::REFE
 constexpr float PICK_COLOR_CENTER_RADIUS_PX = ArmActionConfig::RawPick::PICK_COLOR_CENTER_RADIUS_PX; // [实机必调] 目标颜色圆心距相机中心不超过20 px才允许夹取
 constexpr uint32_t REFERENCE_STABLE_TIME_MS = ArmActionConfig::RawPick::REFERENCE_STABLE_TIME_MS; // [实机必调] 首件圆心连续稳定后固定坐标
 constexpr uint32_t REFERENCE_FRAME_GAP_MS = ArmActionConfig::RawPick::REFERENCE_FRAME_GAP_MS; // 超过此时间未收到有效视觉帧则重新稳定计时
-constexpr uint32_t DETECTION_TO_GRIP_LIMIT_MS = ArmActionConfig::RawPick::DETECTION_TO_GRIP_LIMIT_MS; // 首次发现到夹持完成的目标上限为10秒
 constexpr uint32_t GRIPPER_SETTLE_MS = 700;
 
 constexpr float CAMERA_INITIAL_SCALE_MM = 262.0f;
@@ -283,15 +285,6 @@ private:
 
 BaseAxis baseAxis;
 
-AccelStepper chassis1(AccelStepper::DRIVER,
-                      Config::CHASSIS_STEP_PINS[0], Config::CHASSIS_DIR_PINS[0]);
-AccelStepper chassis2(AccelStepper::DRIVER,
-                      Config::CHASSIS_STEP_PINS[1], Config::CHASSIS_DIR_PINS[1]);
-AccelStepper chassis3(AccelStepper::DRIVER,
-                      Config::CHASSIS_STEP_PINS[2], Config::CHASSIS_DIR_PINS[2]);
-AccelStepper chassis4(AccelStepper::DRIVER,
-                      Config::CHASSIS_STEP_PINS[3], Config::CHASSIS_DIR_PINS[3]);
-
 float horizontalCommandPosition = 0.0f;
 float verticalCommandPosition = 0.0f;
 bool pickupReferenceValid = false;
@@ -307,9 +300,12 @@ struct VisionFrame
     uint8_t color = 0;
 };
 
-RawMaterialMemory::Memory rawMaterialMemory;
+RawMaterialMemory::PickupMemory rawMaterialMemory;
 RawMaterialMemory::Listener rawMaterialMemoryListener = nullptr;
 RawMaterialPositioning::Positions rawMaterialPositions;
+RawMaterialPositioning::PickupHistory rawPickupHistory;
+void captureRawChassisReference();
+void rememberRawPickupPose();
 
 RawMaterialPositioning::Limits rawMaterialPositionLimits()
 {
@@ -319,7 +315,7 @@ RawMaterialPositioning::Limits rawMaterialPositionLimits()
 
 void publishRawMaterialMemory()
 {
-    if (!RawMaterialMemoryConfig::ENABLED) return;
+    if (!RawMaterialMemoryConfig::ENABLED || rawMaterialMemory.pickupPending()) return;
     const auto &memory = rawMaterialMemory.snapshot();
     Serial.print("RAW MEMORY previous/current/next=");
     Serial.print(memory.previous.color); Serial.print('/');
@@ -331,6 +327,8 @@ void beginRawMaterialMemory(const uint8_t colors[3])
 {
     rawMaterialMemory.reset(colors);
     rawMaterialPositions.reset();
+    rawPickupHistory.reset();
+    captureRawChassisReference();
     publishRawMaterialMemory();
 }
 
@@ -342,11 +340,13 @@ void observeRawMaterialMemory(const VisionFrame &frame)
 
 void confirmRawMaterialMemoryForGrip(uint8_t color)
 {
+    rawMaterialMemory.beginPickup();
     if (rawMaterialMemory.confirmColor(color)) publishRawMaterialMemory();
 }
 
 void markRawMaterialMemoryPicked(uint8_t color, uint8_t storageSlot)
 {
+    rememberRawPickupPose(); // 必须在颜色轮换及入盘改变机械臂姿态之前记录。
     if (rawMaterialMemory.markPicked(color, storageSlot)) publishRawMaterialMemory();
 }
 
@@ -450,10 +450,11 @@ void lockVehicleAndBase()
 {
     pinMode(Config::CHASSIS_ENABLE_PIN, OUTPUT);
     digitalWrite(Config::CHASSIS_ENABLE_PIN, LOW);
-    initLockedMotor(chassis1);
-    initLockedMotor(chassis2);
-    initLockedMotor(chassis3);
-    initLockedMotor(chassis4);
+    // 与整车共用同一组底盘对象和轮向/脉冲标定。
+    initLockedMotor(stepper1);
+    initLockedMotor(stepper2);
+    initLockedMotor(stepper3);
+    initLockedMotor(stepper4);
 
     pinMode(Config::BASE_STEP_PIN, OUTPUT);
     pinMode(Config::BASE_DIR_PIN, OUTPUT);
@@ -465,10 +466,7 @@ void lockVehicleAndBase()
 
 void serviceLockedChassis()
 {
-    chassis1.run();
-    chassis2.run();
-    chassis3.run();
-    chassis4.run();
+    RunMotors();
 }
 
 bool startPressed()
@@ -496,11 +494,16 @@ void clearTtlReceiveBuffer()
     }
 }
 
-void moveHorizontal(float target)
+float horizontalMotionMaximum()
+{
+    return RawMaterialPositioning::horizontalMaximum(pickupReferenceValid, Config::HORIZONTAL_MAX_POSITION);
+}
+
+void moveHorizontal(float target, uint16_t velocity, uint16_t acceleration, uint32_t settleMs)
 {
     target = std::clamp(target,
                         Config::HORIZONTAL_MIN_POSITION,
-                        Config::HORIZONTAL_MAX_POSITION);
+                        horizontalMotionMaximum());
     const bool negativeTarget = target < 0.0f;
     const uint8_t direction = negativeTarget
                                   ? static_cast<uint8_t>(Config::HORIZONTAL_POSITIVE_DIRECTION ^ 1U)
@@ -516,20 +519,26 @@ void moveHorizontal(float target)
     clearTtlReceiveBuffer();
     ttlProtocol.Emm_V5_Pos_Control(Config::HORIZONTAL_ID,
                                    direction,
-                                   phaseVelocity(activeActionMotion->m6Velocity),
-                                   phaseAcceleration(activeActionMotion->m6Acceleration),
+                                   phaseVelocity(velocity),
+                                   phaseAcceleration(acceleration),
                                    pulses, true, false);
     ttlSerial.flush();
-    delay(phaseDelayMs(activeActionMotion->m6SettleMs));
+    delay(phaseDelayMs(settleMs));
     clearTtlReceiveBuffer();
     horizontalCommandPosition = target;
+}
+
+void moveHorizontal(float target)
+{
+    moveHorizontal(target, activeActionMotion->m6Velocity, activeActionMotion->m6Acceleration,
+                   activeActionMotion->m6SettleMs);
 }
 
 void startHorizontalMove(float target)
 {
     target = std::clamp(target,
                         Config::HORIZONTAL_MIN_POSITION,
-                        Config::HORIZONTAL_MAX_POSITION);
+                        horizontalMotionMaximum());
     const bool negativeTarget = target < 0.0f;
     const uint8_t direction = negativeTarget
                                   ? static_cast<uint8_t>(Config::HORIZONTAL_POSITIVE_DIRECTION ^ 1U)
@@ -641,7 +650,7 @@ void applyVisionCorrection(float moveXmm, float moveYmm)
     const float horizontalTarget = std::clamp(
         horizontalCommandPosition + radialCorrection,
         Config::HORIZONTAL_MIN_POSITION,
-        Config::HORIZONTAL_MAX_POSITION);
+        horizontalMotionMaximum());
     const float armRadius = std::max(
         Config::ARM_ZERO_LENGTH + horizontalTarget, 1.0f);
     float angleCorrection =
@@ -807,7 +816,10 @@ void prepareArmForStorageRotation()
     }
     if (fabsf(horizontalCommandPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {
-        moveHorizontal(Config::HORIZONTAL_RESET_POSITION);
+        moveHorizontal(Config::HORIZONTAL_RESET_POSITION,
+            ArmActionConfig::RawToStorage::M6_RETRACT_VELOCITY,
+            ArmActionConfig::RawToStorage::M6_RETRACT_ACCELERATION,
+            ArmActionConfig::RawToStorage::M6_RETRACT_SETTLE_MS);
     }
     Serial.println("STORAGE ROTATION SAFE: ID7 high, M6 retracted");
 }
@@ -893,7 +905,7 @@ void openRawPickGripper()
 
 #include "RawMaterialPositionRuntimeImpl.h"
 
-bool pickRecognizedMaterial(uint8_t expectedColor,
+bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
                             uint8_t storageSlotNumber,
                             bool keepPreparedGripperAngle = false)
 {
@@ -901,6 +913,8 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
         ArmActionConfig::RawPick::MOTION);
     setTimeCoefficient(Config::PICKUP_TIME_COEFFICIENT);
     const bool usePickupReference = pickupReferenceValid;
+    // 从前往取料位置开始冻结可见数字，期间的观测和换位只更新内部工作状态。
+    if (usePickupReference) rawMaterialMemory.beginPickup();
     const uint32_t pickupPhaseStartedAt = millis();
     uint8_t state = 0x00;
     uint32_t detectedAt = 0;
@@ -912,6 +926,8 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
     bool distantCorrectionStarted = false;
     uint32_t lastDistantCorrectionAt = 0;
     uint32_t searchStartedAt = millis();
+    RawMaterialChassisAssist::InwardCorrection inwardCorrection;
+    bool repeatingAnchor = false;
 
     const auto pickRememberedNeighbor = [&]() -> RawNeighborResult
     {
@@ -930,7 +946,8 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
     };
 
     camera.discard();
-    while (millis() - searchStartedAt < Config::MATERIAL_SEARCH_TIMEOUT_MS)
+    while (Config::MATERIAL_SEARCH_TIMEOUT_MS == 0 ||
+           millis() - searchStartedAt < Config::MATERIAL_SEARCH_TIMEOUT_MS)
     {
         switch (state)
         {
@@ -955,7 +972,6 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
             }
             else
             {
-                // 放入储料盘时夹爪只张到-50度；其他抓取前仍完全张到-80度。
                 openRawPickGripper();
                 delay(phaseDelayMs(Config::GROUND_PICK_GRIPPER_OPEN_SETTLE_MS));
             }
@@ -964,14 +980,20 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 const auto neighbor = pickRememberedNeighbor();
                 if (neighbor == RawNeighborResult::Ready) break;
                 if (neighbor == RawNeighborResult::Failed) return false;
+                // 最初固定的现在位始终对应原停车点；从邻位切回来时先退回该基准。
+                rawActivePickupSite = RawMaterialMemory::Site::Anchor;
+                repeatingAnchor = rawPickupHistory.sameSite(RawMaterialMemory::Site::Anchor);
+                const auto anchorTarget = rawPickupHistory.reuse(RawMaterialMemory::Site::Anchor,
+                    rawMaterialPositions.get(RawMaterialMemory::Site::Anchor));
+                if (!moveRawChassisAssistTo(anchorTarget.chassisApproachMm)) return false;
                 // 上一件放料结束时ID7已在高位，M5/M6直接从盘位坐标转到首件固定坐标。
                 Serial.println("NEXT MATERIAL: move directly to fixed high recognition pose");
                 Serial.print("FIXED PICK COORDINATE: M5(0.1deg)=");
-                Serial.print(pickupReferenceBaseAngle);
+                Serial.print(anchorTarget.pose.m5);
                 Serial.print(", ID6(0.1mm)=");
-                Serial.println(pickupReferenceHorizontalPosition);
-                baseAxis.moveTo(pickupReferenceBaseAngle);
-                moveHorizontal(pickupReferenceHorizontalPosition);
+                Serial.println(anchorTarget.pose.m6);
+                baseAxis.moveTo(anchorTarget.pose.m5);
+                moveHorizontal(anchorTarget.pose.m6);
                 if (RawMaterialPositionConfig::ENABLED) focusRawMaterialSite(RawMaterialMemory::Site::Anchor);
             }
             if (!usePickupReference)
@@ -995,6 +1017,14 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                     referenceStabilityStarted = false;
                     Serial.println("HIGH POSITION: frame gap, restart stability timer");
                 }
+                break;
+            }
+            const auto inward = repeatingAnchor ? RawMaterialChassisAssist::Decision::None :
+                correctRawM6Inward(inwardCorrection, frame.color, pickupReferenceValid ? expectedColor : frame.color,
+                                   frame.dy, Config::HORIZONTAL_DIRECTION_SIGN);
+            if (inward != RawMaterialChassisAssist::Decision::None)
+            {
+                referenceStabilityStarted = false;
                 break;
             }
             // 记忆先读取所有颜色，不能被后面的“仅接受任务目标色”过滤掉。
@@ -1098,7 +1128,8 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
                 pickupReferenceHorizontalPosition = horizontalCommandPosition;
                 pickupReferenceValid = true;
                 rawMaterialPositions.lock(RawMaterialMemory::Site::Anchor,
-                    {pickupReferenceBaseAngle, pickupReferenceHorizontalPosition}, rawMaterialPositionLimits());
+                    {pickupReferenceBaseAngle, pickupReferenceHorizontalPosition}, rawMaterialPositionLimits(),
+                    false, rawChassisAssist.distance());
                 if (rawMaterialMemory.fixReference(frame.color, pickupReferenceBaseAngle,
                                                    pickupReferenceHorizontalPosition))
                     publishRawMaterialMemory();
@@ -1148,6 +1179,12 @@ bool pickRecognizedMaterial(uint8_t expectedColor,
         {
             VisionFrame frame;
             if (!camera.poll(frame))
+            {
+                break;
+            }
+            const auto inward = repeatingAnchor ? RawMaterialChassisAssist::Decision::None :
+                correctRawM6Inward(inwardCorrection, frame.color, expectedColor, frame.dy, Config::HORIZONTAL_DIRECTION_SIGN);
+            if (inward != RawMaterialChassisAssist::Decision::None)
             {
                 break;
             }
@@ -1279,6 +1316,18 @@ void resetForNextPickup()
     Serial.println("RESET: complete, release and press PB9 for next pickup");
 }
 
+// 成功入盘后保留底盘位置，由下一目标决定去哪个已存坐标；失败时退回基准。
+bool pickRecognizedMaterial(uint8_t expectedColor, uint8_t storageSlotNumber,
+                            bool keepPreparedGripperAngle = false)
+{
+    const bool picked = pickRecognizedMaterialAtPose(expectedColor, storageSlotNumber,
+                                                    keepPreparedGripperAngle);
+    // 已闭爪时markPicked已经提交；中途失败则恢复抓取前的完整记忆。
+    rawMaterialMemory.cancelPickup();
+    if (!picked) { rawPickupHistory.reset(); moveRawChassisAssistTo(0.0f); }
+    return picked;
+}
+
 void runOnce()
 {
     testState = TestState::Running;
@@ -1292,6 +1341,11 @@ void runOnce()
         return;
     }
 
+    if (!moveRawChassisAssistTo(0.0f))
+    {
+        testState = TestState::Failed;
+        return;
+    }
     pickupReferenceValid = false;
     pickupReferenceBaseAngle = 0.0f;
     pickupReferenceHorizontalPosition = 0.0f;
@@ -1318,6 +1372,9 @@ void runOnce()
         }
     }
 
+    // 整批结束才返回原停车点，离区及下一批始终沿用原地图基准。
+    const bool chassisRestored = moveRawChassisAssistTo(0.0f);
+    pickupPassed = pickupPassed && chassisRestored;
     if (pickupPassed)
     {
         testState = TestState::Passed;
@@ -1348,13 +1405,14 @@ void ARMTEST_SETUP_NAME()
     rawButton = stableButton = digitalRead(Config::START_BUTTON_PIN);
     buttonChangedAt = millis();
     lockVehicleAndBase();
+    CurrentRad = RawMaterialChassisAssistConfig::ARMTEST_HEADING_RAD;
 
     delay(200);
     Serial.println();
     Serial.println("=== ARMTEST: VISUAL PICK DEBUG ===");
     Serial.println("Before PB9: ID6 near, ID7 high, M5 at pickup heading.");
     Serial.println("PB9 picks 3 recognized materials into storage slots 1/2/3.");
-    Serial.println("M5 only performs visual micro-adjustment; chassis motors remain locked.");
+    Serial.println("Neighbor pickup: chassis may assist at M6 limit within configured approach limit; use configured raw work heading.");
 }
 
 void ARMTEST_LOOP_NAME()

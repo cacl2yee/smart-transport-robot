@@ -40,6 +40,16 @@
 | `M7_LIFT_ACCELERATION` | 本动作抬升M7的协议加速度 |
 | `M7_SETTLE_MS` | M7命令后的固定运动等待，乘时间系数 |
 
+原料夹起后、M7已升高、转向储料盘前的M6收回使用 `RawToStorage` 内独立的三项参数：
+
+| 参数 | 当前值 | 作用 |
+|---|---|---|
+| `M6_RETRACT_VELOCITY` | 7200 | 收回协议速度，原6000，提高20% |
+| `M6_RETRACT_ACCELERATION` | 110 | 收回协议加速度，原100 |
+| `M6_RETRACT_SETTLE_MS` | 270ms | 收回后的运动等待，原300ms |
+
+这三项仍使用 `RawToStorage::TIME_COEFFICIENT` 缩放；当前系数0.7时等待约189ms。`RawToStorage::M6_VELOCITY` 等通用项继续用于盘位伸出，视觉补偿使用 `RawPick` 运动参数。
+
 原料旧代码将100000写入uint16_t，实际得到34464；将300写入uint8_t，实际得到44。M5速度和加速度已取消60000软件上限，分别按本动作配置值除以时间系数、时间系数的平方后直接下发给AccelStepper。M6/M7的TTL速度也已取消60000软件上限，时间缩放后仅保留1..65535的16位协议字段范围；加速度档位仍保留1..255的8位协议字段范围，防止超范围转换后回绕。修改主控无法让现有1字节加速度字段表示大于255的档位。协议字段范围不代表驱动器允许的最高转速，实际合法范围需按驱动器型号和固件确认。这里的速度和加速度是缩放前参数。
 
 ## 高度与槽位坐标
@@ -75,7 +85,9 @@ M7深度均从软件高位零点向下计，750表示下降75mm。增大表示�
 
 ## 识别参数
 
-`RawPick` 的视觉增益、首件稳定阈值和超时集中在本组；`DigitScan` 与 `TemporaryScan` 分别有独立的视觉增益、容差、稳定帧数、等待、超时和M7识别速度。第二轮暂存仍只识别2号环，三件按原任务顺序码垛。改变识别参数不会改变独立的夹取或放置深度。
+`RawPick` 的视觉增益、首件稳定阈值和等待参数集中在本组；`MATERIAL_SEARCH_TIMEOUT_MS=0` 表示原料识别/抓取不限时，两组邻位的 `RawMaterialPositionConfig.h::SEARCH_TIMEOUT_MS` 同样设为0。`DigitScan` 与 `TemporaryScan` 分别有独立的视觉增益、容差、稳定帧数、等待、超时和M7识别速度。第二轮暂存仍只识别2号环，三件按原任务顺序码垛。改变识别参数不会改变独立的夹取或放置深度。
+
+首次建立原料参考坐标的M6上限单独在 `RawMaterialPositionConfig.h::FirstReference::M6_MAX_POSITION_TENTH_MM` 设置，当前700（70mm）；邻位固定后使用原料区独立的总行程上限。
 
 原料区取消中间识别高度，`RawPick::M7_SCAN_POSITION_TENTH_MM`固定为0；对应的原料`M7_SCAN_VELOCITY`、`M7_SCAN_ACCELERATION`已移除。途中不预降M7，首件M5/M6对准与后续等颜色均在最高位进行，确认目标后才使用`M7_PICK_POSITION_TENTH_MM`及`M7_PICK_VELOCITY`、`M7_PICK_ACCELERATION`直接下降夹取。数字区继续使用各自的识别高度参数。
 

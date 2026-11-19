@@ -4,7 +4,8 @@ using namespace RawMaterialMemory;
 constexpr uint8_t colors[] = {2, 3, 4};
 constexpr bool positions(const Snapshot &s, int previous, int current, int next)
 { return s.previous.color == previous && s.current.color == current && s.next.color == next; }
-constexpr bool confirm(Memory &memory, uint8_t color, uint32_t at)
+template <typename MemoryType>
+constexpr bool confirm(MemoryType &memory, uint8_t color, uint32_t at)
 {
     memory.observe(color, 0, 0, at);
     memory.observe(color, 0, 0, at + 30);
@@ -130,3 +131,85 @@ constexpr bool screenCommand()
     return equal(blank.data, "run.t3.txt=\"\xC9\xCF \xCF\xD6 \xCF\xC2\\r 0  0  0\"\xFF\xFF\xFF");
 }
 static_assert(screenCommand(), "QR display uses Chinese labels plus digits only, literal TJC newlines and three FF terminators");
+
+constexpr bool neighborDisplayWaitsForGrip()
+{
+    PickupMemory memory; memory.reset(colors); memory.fixReference(3, 123, 30);
+    if (!confirm(memory, 2, 100) || !positions(memory.snapshot(), 3, 2, 4)) return false;
+    const auto before = memory.snapshot();
+    const auto screenBefore = displayCommand(before);
+    if (!memory.beginPickup() || memory.beginPickup()) return false;
+    int notifications = 0;
+    notifications += memory.focusSite(Site::Next); // Arm goes to the next site.
+    notifications += confirm(memory, 3, 120); // Another color passes during pre-extension.
+    if (memory.siteForColor(3) != Site::Previous || memory.siteForColor(4) != Site::Next) return false;
+    notifications += confirm(memory, 4, 200);       // Recognition during pre-extension.
+    notifications += memory.confirmColor(4);      // Target accepted before M7 descends.
+    if (notifications != 0 || !memory.pickupPending() || memory.snapshot().revision != before.revision ||
+        !positions(memory.snapshot(), 3, 2, 4) || !equal(displayCommand(memory.snapshot()).data, screenBefore.data))
+        return false;
+    // This callback represents closeGripperAndWait() completing, not merely recognition.
+    notifications += memory.markPicked(4, 1);
+    if (notifications != 1 || memory.pickupPending() || !positions(memory.snapshot(), 2, 4, 3) ||
+        !memory.snapshot().current.picked || memory.snapshot().current.storageSlot != 1 ||
+        memory.siteForColor(4) != Site::Anchor || memory.siteForColor(3) != Site::Next) return false;
+    const auto committedRevision = memory.snapshot().revision;
+    if (memory.markPicked(4, 1) || memory.snapshot().revision != committedRevision) return false;
+    memory.cancelPickup(); // The runtime cleanup must not undo a completed grip.
+    return positions(memory.snapshot(), 2, 4, 3) && memory.snapshot().revision == committedRevision;
+}
+static_assert(neighborDisplayWaitsForGrip(), "Focus, pre-extension recognition and pre-descent confirmation cannot change digits; completed grip publishes once");
+
+constexpr bool abortedPickupDoesNotRotate()
+{
+    PickupMemory memory; memory.reset(colors); memory.fixReference(3, 123, 30);
+    confirm(memory, 2, 100);
+    const auto before = memory.snapshot();
+    memory.beginPickup();
+    if (memory.focusSite(Site::Previous) || memory.confirmColor(3)) return false;
+    confirm(memory, 4, 200); // Even contradictory transit frames are tentative.
+    if (!positions(memory.snapshot(), 3, 2, 4)) return false;
+    memory.cancelPickup();
+    if (memory.pickupPending() || !positions(memory.snapshot(), 3, 2, 4) ||
+        memory.snapshot().revision != before.revision || memory.siteForColor(3) != Site::Previous ||
+        memory.siteForColor(2) != Site::Anchor || memory.siteForColor(4) != Site::Next) return false;
+    memory.beginPickup();
+    memory.focusSite(Site::Previous);
+    memory.confirmColor(3);
+    if (!memory.markPicked(3, 1) || !memory.snapshot().next.picked || memory.siteForColor(3) != Site::Next)
+        return false;
+    memory.beginPickup();
+    memory.reset(colors);
+    return !memory.pickupPending() && !memory.snapshot().referenceValid && positions(memory.snapshot(), 0, 0, 0);
+}
+static_assert(abortedPickupDoesNotRotate(), "Aborted pickup rolls back tentative colors, site focus and history; previous-site pickup and new-batch reset remain correct");
+
+constexpr bool wrongColorKeepsSelectedSite()
+{
+    constexpr Site sites[] = {Site::Previous, Site::Next};
+    for (const auto site : sites)
+    {
+        PickupMemory memory; memory.reset(colors); memory.fixReference(3, 0, 300);
+        confirm(memory, 2, 100); // Previous/current/next = 3/2/4.
+        const auto before = memory.snapshot();
+        const uint8_t target = site == Site::Previous ? 3 : 4;
+        const uint8_t other = site == Site::Previous ? 4 : 3;
+        if (!memory.beginPickup()) return false;
+        int notifications = memory.focusSite(site);
+        notifications += confirm(memory, other, 200);
+        notifications += confirm(memory, 2, 300);
+        notifications += confirm(memory, other, 400);
+        if (notifications != 0 || memory.siteForColor(target) != site || !memory.pickupPending() ||
+            memory.snapshot().revision != before.revision || !positions(memory.snapshot(), 3, 2, 4) ||
+            memory.snapshot().previous.picked || memory.snapshot().current.picked || memory.snapshot().next.picked)
+            return false;
+        notifications += memory.confirmColor(target);
+        if (notifications != 0 || memory.siteForColor(target) != site) return false;
+        notifications += memory.markPicked(target, 1);
+        if (notifications != 1 || memory.pickupPending() || !positions(memory.snapshot(), 2, 4, 3)) return false;
+        const auto &picked = site == Site::Previous ? memory.snapshot().next : memory.snapshot().current;
+        if (!picked.picked || picked.storageSlot != 1) return false;
+    }
+    return true;
+}
+static_assert(wrongColorKeepsSelectedSite(), "Non-target colors at either neighbor keep the selected site and digits unchanged; only a completed grip advances once");
