@@ -1,5 +1,6 @@
 """Check memory, display and neighbor positioning contracts without robot hardware."""
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -29,21 +30,27 @@ class RawMaterialMemoryTest(unittest.TestCase):
     def test_neighbor_coordinates_and_recognition(self):
         self.compile_contract(ROOT / "tests/raw_material_position_contract.cpp")
 
+    def test_dynamic_chassis_assistance(self):
+        self.compile_contract(ROOT / "tests/raw_material_chassis_assist_contract.cpp")
+
     def test_previous_and_next_parameters_are_independent(self):
         with tempfile.TemporaryDirectory(prefix="raw-position-config-") as folder:
             folder = Path(folder)
             config = (ROOT / "include/RawMaterialPositionConfig.h").read_text(encoding="utf-8")
-            config = config.replace("M5_ADD_TENTH_DEG = 0.0f", "M5_ADD_TENTH_DEG = 123.0f", 1)
-            config = config.replace("VISION_X_GAIN = 1.0f", "VISION_X_GAIN = 5.0f", 1)
+            next_config = config.split("namespace Next", 1)[1]
+            next_angle = re.search(r"M5_ADD_TENTH_DEG\s*=\s*([^;]+)", next_config).group(1)
+            next_gain = re.search(r"VISION_X_GAIN\s*=\s*([^;]+)", next_config).group(1)
+            config = re.sub(r"M5_ADD_TENTH_DEG\s*=\s*[^;]+", "M5_ADD_TENTH_DEG = 123.0f", config, count=1)
+            config = re.sub(r"VISION_X_GAIN\s*=\s*[^;]+", "VISION_X_GAIN = 5.0f", config, count=1)
             (folder / "RawMaterialPositionConfig.h").write_text(config, encoding="utf-8")
             contract = folder / "independence.cpp"
             contract.write_text('''#include "RawMaterialPositioning.h"
 namespace P = RawMaterialPositionConfig;
 static_assert(P::Previous::SETTINGS.m5OffsetTenthDeg == 123);
 static_assert(P::Previous::SETTINGS.vision.xGain == 5);
-static_assert(P::Next::SETTINGS.m5OffsetTenthDeg == 0);
-static_assert(P::Next::SETTINGS.vision.xGain == 1);
-''', encoding="utf-8")
+static_assert(P::Next::SETTINGS.m5OffsetTenthDeg == NEXT_ANGLE);
+static_assert(P::Next::SETTINGS.vision.xGain == NEXT_GAIN);
+'''.replace("NEXT_ANGLE", next_angle).replace("NEXT_GAIN", next_gain), encoding="utf-8")
             self.compile_contract(contract, (folder,))
 
 

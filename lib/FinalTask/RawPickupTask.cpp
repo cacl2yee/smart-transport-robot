@@ -137,6 +137,7 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
     }
 
     // 每一批原料重新建立首件固定坐标；黄色、蓝色、绿色均可作为固定坐标基准。
+    if (!moveRawChassisAssistTo(0.0f)) return false;
     pickupReferenceValid = false;
     pickupReferenceBaseAngle = 0.0f;
     pickupReferenceHorizontalPosition = 0.0f;
@@ -165,6 +166,9 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
         }
     }
 
+    // 连续取料由目标位置切换底盘；整批完成后再恢复原停车点供离区路线使用。
+    const bool chassisRestored = moveRawChassisAssistTo(0.0f);
+    passed = passed && chassisRestored;
     preserveArmPoseBetweenMaterials = false;
     // 完整复位由MoveTest在离开原料区时异步启动，与底盘行驶并行。
     Serial.println(passed ? "=== FINAL RAW PICKUP COMPLETE ==="

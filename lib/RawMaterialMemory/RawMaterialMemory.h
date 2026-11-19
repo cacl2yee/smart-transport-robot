@@ -37,6 +37,7 @@ public:
     constexpr void reset(const uint8_t *batchColors = nullptr)
     {
         state_ = Snapshot{};
+        observedSite_ = Site::Anchor;
         advancedAfterPick_ = false; lastPickedColor_ = 0;
         for (auto &slot : pickedSlots_) slot = 0;
         paletteValid_ = batchColors != nullptr;
@@ -59,16 +60,16 @@ public:
     }
     constexpr bool focusSite(Site site)
     {
-        if (site == Site::Unknown || state_.current.site == site) return false;
-        if (state_.previous.site != site && state_.next.site != site) return false;
-        for (uint8_t i = 0; i < 2 && state_.current.site != site; ++i) rotateClockwise();
-        advancedAfterPick_ = false;
+        if ((site != Site::Anchor && site != Site::Previous && site != Site::Next) || observedSite_ == site) return false;
+        // 相机换位只改变观测工位，不轮换三处固定空间位置及屏幕数字。
+        observedSite_ = site;
         resetCandidate(); ++state_.revision;
         return true;
     }
     constexpr bool fixReference(uint8_t color, float m5TenthDeg, float m6TenthMm)
     {
         if (!Config::ENABLED) return false;
+        observedSite_ = Site::Anchor;
         state_.referenceValid = true;
         state_.referenceM5TenthDeg = m5TenthDeg;
         state_.referenceM6TenthMm = m6TenthMm;
@@ -82,7 +83,7 @@ public:
                 Config::OBSERVE_CENTER_RADIUS_PX * Config::OBSERVE_CENTER_RADIUS_PX)
         { resetCandidate(); return false; }
         if (advancedAfterPick_ && color == lastPickedColor_) { resetCandidate(); return false; }
-        if (state_.current.color == color) return commitColor(color);
+        if (observedPosition().color == color) return commitColor(color);
         if (!candidateActive_ || candidateColor_ != color || now - lastFrameAt_ > Config::MAX_FRAME_GAP_MS)
         {
             candidateColor_ = color; candidateFrames_ = 0;
@@ -101,9 +102,9 @@ public:
         if (!Config::ENABLED || !state_.referenceValid || !validColor(color) ||
             storageSlot < 1 || storageSlot > Config::POSITION_COUNT) return false;
         if (pickedSlots_[color] == storageSlot) return false;
-        setCurrentColor(color); // 夹取事实校准当前位，不在这里额外轮换。
+        setObservedColor(color); // 夹取事实校准实际抓取工位，不额外轮换。
         pickedSlots_[color] = storageSlot;
-        state_.current = position(color, state_.current.site);
+        observedPosition() = position(color, observedSite_);
         rotateClockwise();
         inferThird();
         advancedAfterPick_ = true; lastPickedColor_ = color;
@@ -120,23 +121,29 @@ private:
     { return {color, pickedSlots_[color] != 0, pickedSlots_[color], false, site}; }
     constexpr void resetCandidate()
     { candidateActive_ = false; candidateColor_ = 0; candidateFrames_ = 0; }
-    constexpr void rotateClockwise(bool keepPhysicalSites = false)
+    constexpr Position &observedPosition()
+    {
+        return observedSite_ == Site::Previous ? state_.previous :
+            (observedSite_ == Site::Next ? state_.next : state_.current);
+    }
+    constexpr void rotateClockwise()
     {
         const Site previousSite = state_.previous.site, currentSite = state_.current.site, nextSite = state_.next.site;
         const Position oldPrevious = state_.previous;
         state_.previous = state_.current;
         state_.current = state_.next;
         state_.next = oldPrevious;
-        if (keepPhysicalSites)
-        { state_.previous.site = previousSite; state_.current.site = currentSite; state_.next.site = nextSite; }
+        // 物料颜色前进一格，机械臂三处固定姿态的编号不随物料移动。
+        state_.previous.site = previousSite; state_.current.site = currentSite; state_.next.site = nextSite;
     }
-    constexpr bool setCurrentColor(uint8_t color)
+    constexpr bool setObservedColor(uint8_t color)
     {
-        const bool changed = state_.current.color != color || state_.current.inferred;
-        state_.current = position(color, state_.current.site);
+        const bool changed = observedPosition().color != color || observedPosition().inferred;
+        observedPosition() = position(color, observedSite_);
         // 实际观测优先，出现矛盾时清掉重复记录，避免在两个工位显示同一物料。
-        if (state_.previous.color == color) state_.previous = position(0, state_.previous.site);
-        if (state_.next.color == color) state_.next = position(0, state_.next.site);
+        Position *positions[3] = {&state_.previous, &state_.current, &state_.next};
+        for (Position *p : positions)
+            if (p->site != observedSite_ && p->color == color) *p = position(0, p->site);
         inferThird();
         return changed;
     }
@@ -148,16 +155,16 @@ private:
         {
             if (color == lastPickedColor_) return false; // 忽略刚抓走物料的旧图像。
             advancedAfterPick_ = false;
-            if (!setCurrentColor(color)) return false;
+            if (!setObservedColor(color)) return false;
             ++state_.revision; return true;
         }
-        if (state_.current.color == color)
+        if (observedPosition().color == color)
         {
-            if (!state_.current.inferred) return false;
-            state_.current.inferred = false; ++state_.revision; return true;
+            if (!observedPosition().inferred) return false;
+            observedPosition().inferred = false; ++state_.revision; return true;
         }
-        rotateClockwise(true); // 实际转盘换色：颜色移动，空间位置编号保持不动。
-        setCurrentColor(color);
+        rotateClockwise(); // 实际转盘换色：颜色移动，空间位置编号保持不动。
+        setObservedColor(color);
         ++state_.revision;
         return true;
     }
@@ -186,6 +193,7 @@ private:
         { *unknown = position(palette_[i], unknown->site); unknown->inferred = true; return; }
     }
     Snapshot state_{};
+    Site observedSite_ = Site::Anchor;
     uint8_t pickedSlots_[Config::MAX_COLOR + 1] = {};
     uint8_t palette_[Config::POSITION_COUNT] = {};
     uint8_t candidateColor_ = 0;
@@ -194,6 +202,65 @@ private:
     bool candidateActive_ = false, paletteValid_ = false;
     bool advancedAfterPick_ = false;
     uint8_t lastPickedColor_ = 0;
+};
+
+// 识别和位置选择可在内部继续计算；一次取料的屏幕状态只在闭爪后提交。
+class PickupMemory
+{
+public:
+    constexpr void reset(const uint8_t *colors = nullptr)
+    { working_.reset(colors); pending_ = false; }
+    constexpr const Snapshot &snapshot() const
+    { return pending_ ? beforePickup_.snapshot() : working_.snapshot(); }
+    constexpr bool pickupPending() const { return pending_; }
+    constexpr bool beginPickup()
+    {
+        if (!Config::ENABLED || pending_ || !working_.snapshot().referenceValid) return false;
+        beforePickup_ = working_;
+        pending_ = true;
+        return true;
+    }
+    constexpr void cancelPickup()
+    {
+        if (!pending_) return;
+        working_ = beforePickup_;
+        pending_ = false;
+    }
+    constexpr Site siteForColor(uint8_t color) const { return working_.siteForColor(color); }
+    constexpr bool focusSite(Site site)
+    {
+        const bool changed = working_.focusSite(site);
+        return changed && !pending_;
+    }
+    constexpr bool fixReference(uint8_t color, float m5, float m6)
+    {
+        const bool changed = working_.fixReference(color, m5, m6);
+        return changed && !pending_;
+    }
+    constexpr bool observe(uint8_t color, int dx, int dy, uint32_t now)
+    {
+        // 三位已知后，本次取料按已提交映射执行，途中路过的颜色不能重新选位。
+        // 尚未学完整时仍允许观察补齐；真正夹取前的目标确认会单独校准实际工位。
+        const auto &before = beforePickup_.snapshot();
+        if (pending_ && before.previous.color != 0 && before.current.color != 0 && before.next.color != 0)
+            return false;
+        const bool changed = working_.observe(color, dx, dy, now);
+        return changed && !pending_;
+    }
+    constexpr bool confirmColor(uint8_t color)
+    {
+        const bool changed = working_.confirmColor(color);
+        return changed && !pending_;
+    }
+    constexpr bool markPicked(uint8_t color, uint8_t storageSlot)
+    {
+        if (!working_.markPicked(color, storageSlot)) return false;
+        pending_ = false;
+        return true;
+    }
+private:
+    Memory working_, beforePickup_;
+    bool pending_ = false;
 };
 }
 #endif

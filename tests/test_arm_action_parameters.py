@@ -129,6 +129,24 @@ class ArmActionParametersTest(unittest.TestCase):
             "TemporaryPlace::PROFILE.velocity == 5000",
         ], header)
 
+    def test_raw_m6_retraction_is_independent(self):
+        header = self.header
+        group = header.split("namespace RawToStorage\n{", 1)[1].split("} // namespace RawToStorage", 1)[0]
+        for name, value in (("M6_RETRACT_VELOCITY", "9000"),
+                            ("M6_RETRACT_ACCELERATION", "120"), ("M6_RETRACT_SETTLE_MS", "250")):
+            previous = re.search(r"\b" + name + r"\s*=\s*([^;]+)", group).group(1)
+            header = change_group(header, "RawToStorage", name + " = " + previous, name + " = " + value)
+        self.compile_contract([
+            "RawToStorage::M6_RETRACT_VELOCITY == 9000",
+            "RawToStorage::M6_RETRACT_ACCELERATION == 120",
+            "RawToStorage::M6_RETRACT_SETTLE_MS == 250",
+            "RawToStorage::MOTION.m6Velocity == RawToStorage::M6_VELOCITY",
+            "RawToStorage::MOTION.m6Acceleration == RawToStorage::M6_ACCELERATION",
+            "RawToStorage::MOTION.m6SettleMs == RawToStorage::M6_SETTLE_MS",
+            "RawPick::MOTION.m6Velocity == RawPick::M6_VELOCITY",
+            "StoragePick::MOTION.m6Velocity == StoragePick::M6_VELOCITY",
+        ], header)
+
     def test_nested_motion_scope_restores_profile_and_time_coefficient(self):
         # The optimizer evaluates this pure contract. Requiring a constant zero
         # result checks nested scopes and early return without running ARM code.
