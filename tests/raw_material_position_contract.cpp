@@ -7,6 +7,7 @@ constexpr bool fixedPositions()
     Positions positions;
     Config::Profile previous = Config::Previous::SETTINGS;
     Config::Profile next = Config::Next::SETTINGS;
+    previous.m6PreextendToMax = false; next.m6PreextendToMax = false; // Keep covering optional offset mode.
     previous.m5OffsetTenthDeg = 200; previous.m6OffsetTenthMm = 800;
     next.m5OffsetTenthDeg = -300; next.m6OffsetTenthMm = 2000;
     if (positions.target(Site::Previous, previous, limits).locked) return false;
@@ -44,6 +45,29 @@ constexpr bool independentFirstReferenceLimit()
 }
 static_assert(independentFirstReferenceLimit(), "Initial positioning uses its independent M6 cap, while neighbor poses retain the full mechanical limit");
 
+constexpr bool neighborPreextensionUsesMaximum()
+{
+    Positions poses;
+    poses.lock(Site::Anchor, {100, 300}, limits);
+    const auto previous = poses.transitionTarget(Site::Anchor, Site::Previous, Config::Previous::SETTINGS, limits, 0);
+    const auto next = poses.transitionTarget(Site::Anchor, Site::Next, Config::Next::SETTINGS, limits, 0);
+    if (previous.locked || next.locked || previous.pose.m6 != limits.m6Max || next.pose.m6 != limits.m6Max ||
+        !previous.m6AtMaximum || !next.m6AtMaximum) return false;
+    const auto afterApproach = poses.targetAtChassis(Site::Next, Config::Next::SETTINGS, limits,
+                                                    RawMaterialChassisAssistConfig::MAX_APPROACH_MM);
+    if (afterApproach.pose.m6 != limits.m6Max || !afterApproach.m6AtMaximum) return false;
+    constexpr Limits lowerLimit{-1800, 3450, -60, 900};
+    const auto lower = poses.targetAtChassis(Site::Previous, Config::Previous::SETTINGS, lowerLimit, 30);
+    if (lower.pose.m6 != 900 || !lower.m6AtMaximum) return false;
+    poses.lock(Site::Next, {-100, 800}, limits, false, 60);
+    const auto saved = poses.transitionTarget(Site::Anchor, Site::Next, Config::Next::SETTINGS, limits, 0);
+    PickupHistory history; history.record(Site::Previous, {300, 750}, limits, 50);
+    const auto repeat = history.reuse(Site::Previous, previous);
+    return saved.locked && saved.pose.m6 == 800 && saved.chassisApproachMm == 60 &&
+        repeat.pose.m6 == 750 && poses.get(Site::Anchor).pose.m6 == 300;
+}
+static_assert(neighborPreextensionUsesMaximum(), "Both fresh neighbors preextend to the current mechanical cap without subtracting chassis approach; cached and repeated poses and the anchor remain unchanged");
+
 constexpr bool siteIdentity()
 {
     const uint8_t colors[] = {2, 3, 4};
@@ -71,18 +95,19 @@ static_assert(siteIdentity(), "Each pickup moves colors to their new fixed spati
 
 constexpr bool visionGate()
 {
-    const auto v = Config::Previous::SETTINGS.vision;
+    auto v = Config::Previous::SETTINGS.vision;
+    v.lockFrames = 3; v.lockStableMs = 90; // Controlled timing, independent of live per-site tuning.
     LockGate gate;
     if (gate.observe(2, 3, 0, 0, 100, v, false)) return false;
     if (gate.observe(3, 3, 0, 0, 110, v, false) || gate.observe(3, 3, 0, 0, 110, v, false)) return false;
-    if (gate.observe(3, 3, 0, 0, 150, v, false)) return false;
+    if (gate.observe(3, 3, 0, 0, 120, v, false)) return false;
     if (!gate.observe(3, 3, 0, 0, 210, v, false)) return false;
     gate.reset();
     gate.observe(3, 3, 0, 0, 300, v, false);
     gate.observe(3, 3, 0, 0, 330, v, false);
     if (gate.observe(3, 3, 0, 0, 600, v, false)) return false; // Frame gap restarts confirmation.
     if (gate.observe(3, 3, 8, 0, 650, v, false)) return false; // Centered but drifting restarts it too.
-    if (gate.observe(3, 3, 8, 0, 690, v, false)) return false;
+    if (gate.observe(3, 3, 8, 0, 660, v, false)) return false;
     if (!gate.observe(3, 3, 8, 0, 750, v, false)) return false;
     gate.reset();
     gate.observe(3, 3, 0, 80, 800, v, false);
@@ -96,7 +121,8 @@ static_assert(visionGate(), "Neighbor lock requires target color, stable frames,
 
 constexpr bool clockWrap()
 {
-    LockGate gate; const auto v = Config::Next::SETTINGS.vision;
+    LockGate gate; auto v = Config::Next::SETTINGS.vision;
+    v.lockFrames = 3; v.lockStableMs = 90;
     gate.observe(4, 4, 0, 0, UINT32_MAX - 60, v, false);
     gate.observe(4, 4, 0, 0, UINT32_MAX - 20, v, false);
     return gate.observe(4, 4, 0, 0, 40, v, false);

@@ -15,6 +15,7 @@ struct Limits { float m5Min, m5Max, m6Min, m6Max; };
 struct SavedPose { Pose pose{}; bool locked = false, m6AtMaximum = false; float chassisApproachMm = 0; };
 constexpr bool validSite(Site site) { return static_cast<uint8_t>(site) < 3; }
 constexpr bool neighborSite(Site site) { return site == Site::Previous || site == Site::Next; }
+
 constexpr float horizontalMaximum(bool referenceFixed, float generalMaximum)
 {
     return referenceFixed ? generalMaximum : std::min(generalMaximum, Config::FirstReference::M6_MAX_POSITION_TENTH_MM);
@@ -49,6 +50,15 @@ public:
     { return validSite(site) ? saved_[static_cast<uint8_t>(site)] : SavedPose{}; }
     constexpr SavedPose target(Site site, const Config::Profile &settings, Limits limits) const
     { return targetAtChassis(site, settings, limits, get(Site::Anchor).chassisApproachMm); }
+    constexpr SavedPose transitionTarget(Site from, Site site, const Config::Profile &settings,
+                                         Limits limits, float currentChassisDistance) const
+    {
+        float distance = neighborSite(from) ? currentChassisDistance : get(Site::Anchor).chassisApproachMm;
+        if (from == Site::Anchor && neighborSite(site) && RawMaterialChassisAssistConfig::ENABLED)
+            distance = currentChassisDistance + RawMaterialChassisAssistConfig::ANCHOR_TO_NEIGHBOR_APPROACH_MM;
+        // 先复用已锁定坐标；新邻位按独立配置预伸到上限，或按靠近距离补偿M6加值。
+        return targetAtChassis(site, settings, limits, distance);
+    }
     constexpr SavedPose targetAtChassis(Site site, const Config::Profile &settings, Limits limits,
                                         float chassisApproachMm) const
     {
@@ -60,7 +70,8 @@ public:
         const float m6Translation = (distance - anchor.chassisApproachMm) * 10.0f *
             RawMaterialChassisAssistConfig::NEIGHBOR_M6_TRANSLATION_GAIN;
         const Pose rough{anchor.pose.m5 + settings.m5OffsetTenthDeg,
-                         anchor.pose.m6 + settings.m6OffsetTenthMm - m6Translation};
+                         settings.m6PreextendToMax && neighborSite(site) ? limits.m6Max :
+                             anchor.pose.m6 + settings.m6OffsetTenthMm - m6Translation};
         return {clampPose(rough, limits), false, rough.m6 >= limits.m6Max, distance};
     }
 private:

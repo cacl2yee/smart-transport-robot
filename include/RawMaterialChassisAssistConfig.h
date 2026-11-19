@@ -21,6 +21,8 @@ constexpr float FIELD_DIRECTION_Y = 1.0f; // 原料区靠地图上边框，朝�
 constexpr float SPEED_RPM = 20.0f;
 constexpr float ACCELERATION_TIME_S = 0.8f;
 constexpr uint32_t SETTLE_MS = 100;
+// 现在位转未锁定邻位：M6直接前往目标伸长，底盘同时预靠近；已锁定邻位使用保存的底盘坐标。
+constexpr float ANCHOR_TO_NEIGHBOR_APPROACH_MM = 30.0f;
 // 邻位转另一个尚未固定的邻位时保留底盘，以其相对参考的靠近量预补偿M6伸长。
 constexpr float NEIGHBOR_M6_TRANSLATION_GAIN = 1.0f;
 // 预伸长后的无颜色搜索，独立于M6到上限后的视觉伸长补偿。
@@ -30,10 +32,10 @@ constexpr uint32_t NO_COLOR_WAIT_MS = 500; // 连续无任何有效颜色超过�
 // 底盘靠近后视觉判断伸过头时，仅回收M6一点，不退底盘，不覆盖已存姿态。
 constexpr bool M6_INWARD_ENABLED = true;
 constexpr float M6_INWARD_ERROR_PX = 15.0f;
-constexpr float M6_INWARD_GAIN = 0.5f;
+constexpr float M6_INWARD_GAIN = 2.0f;
 constexpr float M6_INWARD_MIN_STEP_MM = 1.0f;
-constexpr float M6_INWARD_MAX_STEP_MM = 5.0f;
-constexpr float M6_INWARD_MAX_TOTAL_MM = 20.0f;
+constexpr float M6_INWARD_MAX_STEP_MM = 600.0f;
+constexpr float M6_INWARD_MAX_TOTAL_MM = 1300.0f;
 constexpr uint16_t M6_INWARD_CONFIRM_FRAMES = 3;
 constexpr uint32_t M6_INWARD_CONFIRM_MS = 90;
 constexpr uint32_t M6_INWARD_FRAME_GAP_MS = 150;
@@ -45,6 +47,7 @@ static_assert(MAX_APPROACH_MM >= 0 && MAX_APPROACH_MM <= 100 && MIN_STEP_MM > 0 
               "Invalid raw chassis assistance settings");
 static_assert(NO_COLOR_APPROACH_MM > 0 && NO_COLOR_WAIT_MS > 0, "Invalid no-color search settings");
 static_assert(NEIGHBOR_M6_TRANSLATION_GAIN >= 0, "Invalid chassis-to-M6 translation gain");
+static_assert(ANCHOR_TO_NEIGHBOR_APPROACH_MM >= 0, "Invalid anchor-to-neighbor pre-approach distance");
 static_assert(M6_INWARD_ERROR_PX >= 0 && M6_INWARD_GAIN > 0 && M6_INWARD_MIN_STEP_MM > 0 &&
               M6_INWARD_MAX_STEP_MM >= M6_INWARD_MIN_STEP_MM && M6_INWARD_MAX_TOTAL_MM > 0 &&
               M6_INWARD_CONFIRM_FRAMES > 0 && M6_INWARD_FRAME_GAP_MS > 0, "Invalid M6 inward correction settings");

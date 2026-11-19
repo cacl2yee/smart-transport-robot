@@ -193,6 +193,7 @@ constexpr bool repeatAndNeighborTransitions()
         search.observe(Site::Anchor, false, 0, 30000, 0)) return false;
     if (!history.betweenNeighbors(Site::Previous) || history.sameSite(Site::Previous)) return false;
     RawMaterialPositionConfig::Profile settings = RawMaterialPositionConfig::Previous::SETTINGS;
+    settings.m6PreextendToMax = false;
     settings.m5OffsetTenthDeg = 200; settings.m6OffsetTenthMm = 850;
     const auto unknownPrevious = poses.targetAtChassis(Site::Previous, settings, limits, 80);
     if (unknownPrevious.locked || unknownPrevious.chassisApproachMm != 80 || unknownPrevious.pose.m5 != 300 ||
@@ -207,6 +208,46 @@ constexpr bool repeatAndNeighborTransitions()
 }
 static_assert(repeatAndNeighborTransitions(), "Same-site pickup restores the last actual pose and forbids blank search; unknown neighbor retains the current chassis and seeds M6, known neighbor uses its saved coordinate");
 
+constexpr bool anchorPreapproachAndCachedTransitions()
+{
+    using RawMaterialPositioning::Positions;
+    using RawMaterialPositioning::Limits;
+    using RawMaterialPositioning::PickupHistory;
+    Positions poses;
+    constexpr Limits limits{-1800, 3450, -60, RawMaterialPositionConfig::M6_MAX_POSITION_TENTH_MM};
+    poses.lock(Site::Anchor, {100, 300}, limits, false, 20);
+    auto previous = RawMaterialPositionConfig::Previous::SETTINGS;
+    auto next = RawMaterialPositionConfig::Next::SETTINGS;
+    previous.m6PreextendToMax = false; next.m6PreextendToMax = false;
+    previous.m5OffsetTenthDeg = 200; previous.m6OffsetTenthMm = 850;
+    next.m5OffsetTenthDeg = -200; next.m6OffsetTenthMm = 850;
+    const float approach = Config::ENABLED ? Config::ANCHOR_TO_NEIGHBOR_APPROACH_MM : 0;
+    const float expectedDistance = Config::ENABLED ? std::min(25 + approach, Config::MAX_APPROACH_MM) : 20;
+    const auto p = poses.transitionTarget(Site::Anchor, Site::Previous, previous, limits, 25);
+    const auto n = poses.transitionTarget(Site::Anchor, Site::Next, next, limits, 25);
+    const float expectedM6 = std::clamp(1150 - (expectedDistance - 20) * 10 * Config::NEIGHBOR_M6_TRANSLATION_GAIN,
+                                       limits.m6Min, limits.m6Max);
+    if (p.locked || n.locked || p.chassisApproachMm != expectedDistance || n.chassisApproachMm != expectedDistance ||
+        p.pose.m5 != 300 || n.pose.m5 != -100 || p.pose.m6 != expectedM6 || n.pose.m6 != expectedM6) return false;
+    // Neighbor-to-neighbor and unknown-source movement never add the anchor-only pre-approach.
+    const auto across = poses.transitionTarget(Site::Next, Site::Previous, previous, limits, 80);
+    const auto unknownSource = poses.transitionTarget(Site::Unknown, Site::Previous, previous, limits, 80);
+    if (across.chassisApproachMm != 80 || unknownSource.chassisApproachMm != 20) return false;
+    const auto nearLimit = poses.transitionTarget(Site::Anchor, Site::Previous, previous, limits, Config::MAX_APPROACH_MM - 5);
+    if (nearLimit.chassisApproachMm > Config::MAX_APPROACH_MM || nearLimit.pose.m6 < limits.m6Min ||
+        nearLimit.pose.m6 > limits.m6Max) return false;
+    // Once a destination is fixed, its entire pose wins over any newly requested pre-approach.
+    poses.lock(Site::Next, {-110, 1100}, limits, false, 60);
+    const auto saved = poses.transitionTarget(Site::Anchor, Site::Next, next, limits, 95);
+    if (!saved.locked || saved.chassisApproachMm != 60 || saved.pose.m5 != -110 || saved.pose.m6 != 1100) return false;
+    PickupHistory history;
+    history.record(Site::Next, {-120, 1000}, limits, 80);
+    const auto repeat = history.reuse(Site::Next, poses.transitionTarget(Site::Next, Site::Next, next, limits, 80));
+    return repeat.locked && repeat.chassisApproachMm == 80 && repeat.pose.m6 == 1000 &&
+        poses.get(Site::Anchor).chassisApproachMm == 20 && poses.get(Site::Anchor).pose.m6 == 300;
+}
+static_assert(anchorPreapproachAndCachedTransitions(), "Only anchor-to-unlocked-neighbor adds the pre-approach with M6 translation compensation; clamp total reach and preserve saved/repeated poses");
+
 constexpr bool inwardAfterApproach()
 {
     InwardCorrection inward;
@@ -218,17 +259,26 @@ constexpr bool inwardAfterApproach()
     if (inward.observe(3, 3, -40, 20, 1400, -60, 200) != Decision::Confirming) return false;
     if (inward.observe(3, 3, -40, 20, 1400, -60, 240) != Decision::Confirming) return false;
     if (inward.observe(3, 3, -40, 20, 1400, -60, 300) != Decision::Move) return false;
-    if (inward.target(1400, -60, -40, 1) != 1350 || inward.target(1400, -60, -20, 1) != 1375) return false;
-    if (inward.target(1400, -60, -17, 1) != 1390 || inward.target(1400, -60, -10, 1) != 1400) return false;
-    if (inward.target(-50, -60, -40, 1) != -60) return false; // Mechanical minimum always wins.
-    float position = 1400;
-    for (int step = 0; step < 4; ++step)
+    // Exercise the configured per-step and total budgets without assuming the previous 5/20mm tuning.
+    const float initial = (Config::M6_INWARD_MAX_TOTAL_MM + Config::M6_INWARD_MAX_STEP_MM + 10) * 10;
+    const float maximumStep = std::min(Config::M6_INWARD_MAX_STEP_MM, Config::M6_INWARD_MAX_TOTAL_MM);
+    const float scale = maximumStep / (25.0f * Config::M6_INWARD_GAIN);
+    if (!closeTo(inward.target(initial, -60, -40, scale), initial - maximumStep * 10) ||
+        inward.target(initial, -60, -10, scale) != initial ||
+        inward.target(-50, -60, -40, scale) != -60) return false;
+    const float belowMinimumScale = Config::M6_INWARD_MIN_STEP_MM * 0.5f / (25.0f * Config::M6_INWARD_GAIN);
+    if (!closeTo(inward.target(initial, -60, -40, belowMinimumScale), initial - Config::M6_INWARD_MIN_STEP_MM * 10))
+        return false;
+    float position = initial;
+    const int steps = static_cast<int>(Config::M6_INWARD_MAX_TOTAL_MM / maximumStep) + 2;
+    for (int step = 0; step < steps; ++step)
     {
-        const float next = inward.target(position, -60, -40, 1);
+        const float next = inward.target(position, -60, -40, scale);
         inward.applied(position, next);
         position = next;
     }
-    if (position != 1200 || inward.target(position, -60, -40, 1) != position) return false;
+    if (!closeTo(position, initial - Config::M6_INWARD_MAX_TOTAL_MM * 10) ||
+        inward.target(position, -60, -40, scale) != position) return false;
     inward.observe(3, 3, -40, 20, position, -60, 400);
     inward.observe(3, 3, -40, 20, position, -60, 440);
     return inward.observe(3, 3, -40, 20, position, -60, 500) == Decision::Exhausted;

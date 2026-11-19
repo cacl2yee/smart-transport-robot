@@ -115,6 +115,20 @@ public:
     {
         return Config::ENABLED && state_.referenceValid ? commitColor(color) : false;
     }
+    // 真正接受夹取时，以实际工位和目标色对齐完整三色相位，不盲目只转一格。
+    constexpr bool alignForPickup(Site site, uint8_t color)
+    {
+        if (!Config::ENABLED || !state_.referenceValid ||
+            (site != Site::Anchor && site != Site::Previous && site != Site::Next) ||
+            !validColor(color) || siteForColor(color) == Site::Unknown ||
+            state_.previous.color == 0 || state_.current.color == 0 || state_.next.color == 0) return false;
+        for (uint8_t i = 0; i < Config::POSITION_COUNT && siteForColor(color) != site; ++i) rotateClockwise();
+        observedSite_ = site;
+        setObservedColor(color);
+        advancedAfterPick_ = false;
+        resetCandidate(); ++state_.revision;
+        return true;
+    }
 private:
     static constexpr bool validColor(uint8_t color) { return color > 0 && color <= Config::MAX_COLOR; }
     constexpr Position position(uint8_t color, Site site) const
@@ -212,6 +226,7 @@ public:
     { working_.reset(colors); pending_ = false; }
     constexpr const Snapshot &snapshot() const
     { return pending_ ? beforePickup_.snapshot() : working_.snapshot(); }
+    constexpr const Snapshot &predictionSource() const { return working_.snapshot(); }
     constexpr bool pickupPending() const { return pending_; }
     constexpr bool beginPickup()
     {
@@ -251,6 +266,11 @@ public:
     {
         const bool changed = working_.confirmColor(color);
         return changed && !pending_;
+    }
+    constexpr bool confirmTrackedColor(Site site, uint8_t color)
+    {
+        // 预测只读，接受实际夹取时才暂存校准；屏幕仍等闭爪完成后统一提交。
+        return pending_ && working_.alignForPickup(site, color);
     }
     constexpr bool markPicked(uint8_t color, uint8_t storageSlot)
     {
