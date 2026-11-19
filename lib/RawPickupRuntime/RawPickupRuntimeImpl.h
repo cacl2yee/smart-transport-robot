@@ -10,6 +10,7 @@
 #include "TTL_STEPPER.h"
 #include "RawMaterialMemory.h"
 #include "RawMaterialPositioning.h"
+#include "RawMaterialTracking.h"
 #include "RawMaterialChassisAssist.h"
 #include "MoveByPosition.h"
 #include "MotionConfig.h"
@@ -304,6 +305,8 @@ RawMaterialMemory::PickupMemory rawMaterialMemory;
 RawMaterialMemory::Listener rawMaterialMemoryListener = nullptr;
 RawMaterialPositioning::Positions rawMaterialPositions;
 RawMaterialPositioning::PickupHistory rawPickupHistory;
+RawMaterialTracking::Tracker rawMaterialTracker;
+RawMaterialMemory::Site rawActivePickupSite = RawMaterialMemory::Site::Anchor;
 void captureRawChassisReference();
 void rememberRawPickupPose();
 
@@ -328,19 +331,50 @@ void beginRawMaterialMemory(const uint8_t colors[3])
     rawMaterialMemory.reset(colors);
     rawMaterialPositions.reset();
     rawPickupHistory.reset();
+    rawMaterialTracker.reset();
     captureRawChassisReference();
     publishRawMaterialMemory();
 }
 
 void observeRawMaterialMemory(const VisionFrame &frame)
 {
+    if (rawMaterialTracker.active()) return; // 完整三色的实时变换只写独立推算区。
     if (pickupReferenceValid && rawMaterialMemory.observe(frame.color, frame.dx, frame.dy, millis()))
         publishRawMaterialMemory();
+}
+
+RawMaterialMemory::Site selectedRawPickupSite(uint8_t expectedColor)
+{
+    return rawMaterialTracker.active() ? rawMaterialTracker.destination() : rawMaterialMemory.siteForColor(expectedColor);
+}
+
+void prepareRawTrackingVisit(RawMaterialMemory::Site site, uint8_t expectedColor)
+{
+    if (!RawMaterialPositionConfig::ENABLED || !RawMaterialPositionConfig::NeighborRetarget::ENABLED ||
+        !RawMaterialMemoryConfig::ENABLED) return;
+    if (rawMaterialTracker.seed(rawMaterialMemory.predictionSource(), expectedColor)) rawMaterialMemory.beginPickup();
+    rawMaterialTracker.begin(site); // 移动和预伸长期间禁止更新相位。
+}
+
+RawMaterialTracking::Decision observeRawTracking(const VisionFrame &frame, uint8_t expectedColor)
+{
+    if (!RawMaterialPositionConfig::ENABLED || !RawMaterialPositionConfig::NeighborRetarget::ENABLED ||
+        !RawMaterialMemoryConfig::ENABLED) return {};
+    if (!rawMaterialTracker.active())
+    {
+        // 首件在现在位学习完整三色后才开始，首次固定参考本身不触发本流程。
+        if (!rawMaterialTracker.seed(rawMaterialMemory.predictionSource(), expectedColor)) return {};
+        rawMaterialMemory.beginPickup();
+        rawMaterialTracker.begin(rawActivePickupSite);
+        rawMaterialTracker.preextensionComplete();
+    }
+    return rawMaterialTracker.observe(frame.color, millis());
 }
 
 void confirmRawMaterialMemoryForGrip(uint8_t color)
 {
     rawMaterialMemory.beginPickup();
+    if (rawMaterialTracker.active() && rawMaterialMemory.confirmTrackedColor(rawActivePickupSite, color)) return;
     if (rawMaterialMemory.confirmColor(color)) publishRawMaterialMemory();
 }
 
@@ -348,6 +382,7 @@ void markRawMaterialMemoryPicked(uint8_t color, uint8_t storageSlot)
 {
     rememberRawPickupPose(); // 必须在颜色轮换及入盘改变机械臂姿态之前记录。
     if (rawMaterialMemory.markPicked(color, storageSlot)) publishRawMaterialMemory();
+    rawMaterialTracker.reset();
 }
 
 class CameraReceiver
@@ -912,7 +947,8 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
         ArmActionConfig::RawPick::MOTION);
     setTimeCoefficient(Config::PICKUP_TIME_COEFFICIENT);
-    const bool usePickupReference = pickupReferenceValid;
+    rawMaterialTracker.reset();
+    bool usePickupReference = pickupReferenceValid;
     // 从前往取料位置开始冻结可见数字，期间的观测和换位只更新内部工作状态。
     if (usePickupReference) rawMaterialMemory.beginPickup();
     const uint32_t pickupPhaseStartedAt = millis();
@@ -932,6 +968,12 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
     const auto pickRememberedNeighbor = [&]() -> RawNeighborResult
     {
         const auto result = recognizeRawNeighbor(expectedColor);
+        if (result == RawNeighborResult::Retarget)
+        {
+            usePickupReference = true; // 首件建好参考后也只复用，不能回到首次学习流程。
+            state = 0x10;
+            return result;
+        }
         if (result != RawNeighborResult::Ready) return result;
         Serial.println("RAW SITE: target recognized at fixed pose, use original M7 pickup");
         confirmRawMaterialMemoryForGrip(expectedColor);
@@ -975,33 +1017,36 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
                 openRawPickGripper();
                 delay(phaseDelayMs(Config::GROUND_PICK_GRIPPER_OPEN_SETTLE_MS));
             }
-            if (usePickupReference)
-            {
-                const auto neighbor = pickRememberedNeighbor();
-                if (neighbor == RawNeighborResult::Ready) break;
-                if (neighbor == RawNeighborResult::Failed) return false;
-                // 最初固定的现在位始终对应原停车点；从邻位切回来时先退回该基准。
-                rawActivePickupSite = RawMaterialMemory::Site::Anchor;
-                repeatingAnchor = rawPickupHistory.sameSite(RawMaterialMemory::Site::Anchor);
-                const auto anchorTarget = rawPickupHistory.reuse(RawMaterialMemory::Site::Anchor,
-                    rawMaterialPositions.get(RawMaterialMemory::Site::Anchor));
-                if (!moveRawChassisAssistTo(anchorTarget.chassisApproachMm)) return false;
-                // 上一件放料结束时ID7已在高位，M5/M6直接从盘位坐标转到首件固定坐标。
-                Serial.println("NEXT MATERIAL: move directly to fixed high recognition pose");
-                Serial.print("FIXED PICK COORDINATE: M5(0.1deg)=");
-                Serial.print(anchorTarget.pose.m5);
-                Serial.print(", ID6(0.1mm)=");
-                Serial.println(anchorTarget.pose.m6);
-                baseAxis.moveTo(anchorTarget.pose.m5);
-                moveHorizontal(anchorTarget.pose.m6);
-                if (RawMaterialPositionConfig::ENABLED) focusRawMaterialSite(RawMaterialMemory::Site::Anchor);
-            }
             if (!usePickupReference)
             {
                 moveHorizontal(Config::HORIZONTAL_INITIAL_POSITION);
             }
             camera.discard();
             // 保持最高位识别并建立参考；不发送中间高度下降命令。
+            state = usePickupReference ? 0x10 : 0x18;
+            break;
+        }
+
+        case 0x10:
+        {
+            // 只做已固定参考下的选位；错色换位不能重新张爪或再次建立首个参考。
+            usePickupReference = true;
+            const auto neighbor = pickRememberedNeighbor();
+            if (neighbor == RawNeighborResult::Ready || neighbor == RawNeighborResult::Retarget) break;
+            if (neighbor == RawNeighborResult::Failed) return false;
+            rawActivePickupSite = RawMaterialMemory::Site::Anchor;
+            repeatingAnchor = rawPickupHistory.sameSite(RawMaterialMemory::Site::Anchor);
+            inwardCorrection = RawMaterialChassisAssist::InwardCorrection{};
+            const auto anchorTarget = rawPickupHistory.reuse(RawMaterialMemory::Site::Anchor,
+                rawMaterialPositions.get(RawMaterialMemory::Site::Anchor));
+            prepareRawTrackingVisit(RawMaterialMemory::Site::Anchor, expectedColor);
+            if (!moveRawChassisAssistTo(anchorTarget.chassisApproachMm)) return false;
+            Serial.println("RAW SITE: restore fixed anchor pose; analyze fresh colors after arrival");
+            baseAxis.moveTo(anchorTarget.pose.m5);
+            moveHorizontal(anchorTarget.pose.m6);
+            if (RawMaterialPositionConfig::ENABLED) focusRawMaterialSite(RawMaterialMemory::Site::Anchor);
+            camera.discard();
+            rawMaterialTracker.preextensionComplete();
             state = 0x18;
             break;
         }
@@ -1030,13 +1075,20 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
             // 记忆先读取所有颜色，不能被后面的“仅接受任务目标色”过滤掉。
             // 默认只更新记忆；启用邻位功能后才按记忆选择另一个识别位置。
             observeRawMaterialMemory(frame);
+            const auto tracking = usePickupReference ? observeRawTracking(frame, expectedColor) : RawMaterialTracking::Decision{};
+            if (tracking.action == RawMaterialTracking::Action::Move)
+            {
+                usePickupReference = true; state = 0x10; break;
+            }
+            if (tracking.action == RawMaterialTracking::Action::Confirming ||
+                tracking.action == RawMaterialTracking::Action::WaitHere) break;
             if (RawMaterialPositionConfig::ENABLED && pickupReferenceValid &&
+                RawMaterialPositioning::neighborSite(selectedRawPickupSite(expectedColor)) &&
                 !(frame.color == expectedColor && RawMaterialPositioning::centered(
                     frame.dx, frame.dy, Config::PICK_COLOR_CENTER_RADIUS_PX, false)))
             {
-                const auto neighbor = pickRememberedNeighbor();
-                if (neighbor == RawNeighborResult::Ready) break;
-                if (neighbor == RawNeighborResult::Failed) return false;
+                state = 0x10;
+                break;
             }
             if (frame.color < 1 || frame.color > 6 ||
                 (usePickupReference && frame.color != expectedColor))
@@ -1189,13 +1241,20 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
                 break;
             }
             observeRawMaterialMemory(frame);
+            const auto tracking = observeRawTracking(frame, expectedColor);
+            if (tracking.action == RawMaterialTracking::Action::Move)
+            {
+                usePickupReference = true; state = 0x10; break;
+            }
+            if (tracking.action == RawMaterialTracking::Action::Confirming ||
+                tracking.action == RawMaterialTracking::Action::WaitHere) break;
             if (RawMaterialPositionConfig::ENABLED &&
+                RawMaterialPositioning::neighborSite(selectedRawPickupSite(expectedColor)) &&
                 !(frame.color == expectedColor && RawMaterialPositioning::centered(
                     frame.dx, frame.dy, Config::PICK_COLOR_CENTER_RADIUS_PX, false)))
             {
-                const auto neighbor = pickRememberedNeighbor();
-                if (neighbor == RawNeighborResult::Ready) break;
-                if (neighbor == RawNeighborResult::Failed) return false;
+                state = 0x10;
+                break;
             }
             if (frame.color != expectedColor)
             {

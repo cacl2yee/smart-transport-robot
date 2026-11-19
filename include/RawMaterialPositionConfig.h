@@ -16,7 +16,21 @@ namespace FirstReference
 constexpr float M6_MAX_POSITION_TENTH_MM = 700.0f; // 70mm
 }
 
+namespace NeighborRetarget
+{
+// 独立颜色推算：到位清帧后区分“即将转来”和“已经转走”，不提前改写抓取记录。
+constexpr bool ENABLED = true;
+// 仅未锁定的邻位定位：原M6动作等待后额外等待再清帧识别；单位ms，不乘时间系数。
+// 现在位、已锁定邻位及连续同位的姿态复用均不增加这段等待。
+constexpr uint32_t POST_PREEXTENSION_WAIT_MS = 700;
+constexpr uint16_t COLOR_CONFIRM_FRAMES = 3;
+constexpr uint32_t COLOR_CONFIRM_MS = 90;
+constexpr uint32_t FRAME_GAP_MS = 150;
+}
+
 static_assert(FirstReference::M6_MAX_POSITION_TENTH_MM >= 0, "Invalid first reference M6 limit");
+static_assert(NeighborRetarget::COLOR_CONFIRM_FRAMES > 0 && NeighborRetarget::FRAME_GAP_MS > 0,
+              "Invalid raw color prediction settings");
 
 struct Vision
 {
@@ -32,13 +46,15 @@ struct Profile
 {
     float m5OffsetTenthDeg, m6OffsetTenthMm;
     Vision vision;
+    bool m6PreextendToMax = false;
 };
 
 // 上一个物理位置：所有加值相对于首个固定点，M5单位0.1°，M6单位0.1mm。
 namespace Previous
 {
+constexpr bool M6_PREEXTEND_TO_MAX = true; // 未锁定时直接预伸至总行程上限，忽略M6加值及底盘平移扣减
 constexpr float M5_ADD_TENTH_DEG = 200.0f; // 待标定，例如+200表示+20°
-constexpr float M6_ADD_TENTH_MM = 850.0f; // 待标定，例如+800表示+80mm
+constexpr float M6_ADD_TENTH_MM = 1100.0f; // 待标定，例如+800表示+80mm
 constexpr float VISION_X_GAIN = 1.0f;
 constexpr float VISION_Y_GAIN = 2.0f;
 constexpr int8_t M5_VISION_SIGN = 1;
@@ -48,10 +64,10 @@ constexpr int16_t CENTER_Y_OFFSET_PX = 0;
 constexpr float LOCK_CENTER_RADIUS_PX = 15.0f;
 constexpr float LOCK_DRIFT_PX = 4.0f;
 constexpr float PICK_CENTER_RADIUS_PX = 28.0f;
-constexpr uint16_t LOCK_CONFIRM_FRAMES = 3;
-constexpr uint32_t LOCK_STABLE_MS = 90;
+constexpr uint16_t LOCK_CONFIRM_FRAMES = 2; // 本工位坐标锁定的独立稳定帧数
+constexpr uint32_t LOCK_STABLE_MS = 10; // 本工位坐标锁定的独立稳定时间，ms
 constexpr uint32_t FRAME_GAP_MS = 150;
-constexpr uint32_t CORRECTION_INTERVAL_MS = 700;
+constexpr uint32_t CORRECTION_INTERVAL_MS = 650;
 constexpr uint32_t VISION_SETTLE_MS = 80;
 constexpr uint32_t SEARCH_TIMEOUT_MS = 0; // 0=持续识别，不因等待超时结束任务
 constexpr bool IGNORE_Y_AT_M6_MAX = true; // M6到最大即固定，靠M5的X对准后识别夹取
@@ -59,14 +75,15 @@ constexpr Profile SETTINGS = {M5_ADD_TENTH_DEG, M6_ADD_TENTH_MM,
     {VISION_X_GAIN, VISION_Y_GAIN, M5_VISION_SIGN, M6_VISION_SIGN, CENTER_X_OFFSET_PX, CENTER_Y_OFFSET_PX,
      LOCK_CENTER_RADIUS_PX, LOCK_DRIFT_PX, PICK_CENTER_RADIUS_PX, LOCK_CONFIRM_FRAMES,
      LOCK_STABLE_MS, FRAME_GAP_MS, CORRECTION_INTERVAL_MS, VISION_SETTLE_MS, SEARCH_TIMEOUT_MS,
-     IGNORE_Y_AT_M6_MAX}};
+     IGNORE_Y_AT_M6_MAX}, M6_PREEXTEND_TO_MAX};
 }
 
 // 下一个物理位置：独立于Previous，不从另一组复制参数。
 namespace Next
 {
+constexpr bool M6_PREEXTEND_TO_MAX = true; // 与Previous独立；已锁定姿态仍原样复用
 constexpr float M5_ADD_TENTH_DEG = -200.0f; // 待标定
-constexpr float M6_ADD_TENTH_MM = 850.0f; // 待标定
+constexpr float M6_ADD_TENTH_MM = 1100.0f; // 待标定
 constexpr float VISION_X_GAIN = 1.0f;
 constexpr float VISION_Y_GAIN = 2.0f;
 constexpr int8_t M5_VISION_SIGN = 1;
@@ -76,8 +93,8 @@ constexpr int16_t CENTER_Y_OFFSET_PX = 0;
 constexpr float LOCK_CENTER_RADIUS_PX = 15.0f;
 constexpr float LOCK_DRIFT_PX = 4.0f;
 constexpr float PICK_CENTER_RADIUS_PX = 28.0f;
-constexpr uint16_t LOCK_CONFIRM_FRAMES = 3;
-constexpr uint32_t LOCK_STABLE_MS = 90;
+constexpr uint16_t LOCK_CONFIRM_FRAMES = 2; // 本工位坐标锁定的独立稳定帧数
+constexpr uint32_t LOCK_STABLE_MS = 30; // 本工位坐标锁定的独立稳定时间，ms
 constexpr uint32_t FRAME_GAP_MS = 150;
 constexpr uint32_t CORRECTION_INTERVAL_MS = 700;
 constexpr uint32_t VISION_SETTLE_MS = 80;
@@ -87,7 +104,7 @@ constexpr Profile SETTINGS = {M5_ADD_TENTH_DEG, M6_ADD_TENTH_MM,
     {VISION_X_GAIN, VISION_Y_GAIN, M5_VISION_SIGN, M6_VISION_SIGN, CENTER_X_OFFSET_PX, CENTER_Y_OFFSET_PX,
      LOCK_CENTER_RADIUS_PX, LOCK_DRIFT_PX, PICK_CENTER_RADIUS_PX, LOCK_CONFIRM_FRAMES,
      LOCK_STABLE_MS, FRAME_GAP_MS, CORRECTION_INTERVAL_MS, VISION_SETTLE_MS, SEARCH_TIMEOUT_MS,
-     IGNORE_Y_AT_M6_MAX}};
+     IGNORE_Y_AT_M6_MAX}, M6_PREEXTEND_TO_MAX};
 }
 
 static_assert(Previous::LOCK_CONFIRM_FRAMES > 0 && Next::LOCK_CONFIRM_FRAMES > 0 &&

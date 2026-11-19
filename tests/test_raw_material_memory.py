@@ -33,6 +33,9 @@ class RawMaterialMemoryTest(unittest.TestCase):
     def test_dynamic_chassis_assistance(self):
         self.compile_contract(ROOT / "tests/raw_material_chassis_assist_contract.cpp")
 
+    def test_auxiliary_color_tracking_and_capture_commit(self):
+        self.compile_contract(ROOT / "tests/raw_material_tracking_contract.cpp")
+
     def test_previous_and_next_parameters_are_independent(self):
         with tempfile.TemporaryDirectory(prefix="raw-position-config-") as folder:
             folder = Path(folder)
@@ -40,17 +43,26 @@ class RawMaterialMemoryTest(unittest.TestCase):
             next_config = config.split("namespace Next", 1)[1]
             next_angle = re.search(r"M5_ADD_TENTH_DEG\s*=\s*([^;]+)", next_config).group(1)
             next_gain = re.search(r"VISION_X_GAIN\s*=\s*([^;]+)", next_config).group(1)
+            next_frames = re.search(r"LOCK_CONFIRM_FRAMES\s*=\s*([^;]+)", next_config).group(1)
+            next_stable_ms = re.search(r"LOCK_STABLE_MS\s*=\s*([^;]+)", next_config).group(1)
             config = re.sub(r"M5_ADD_TENTH_DEG\s*=\s*[^;]+", "M5_ADD_TENTH_DEG = 123.0f", config, count=1)
             config = re.sub(r"VISION_X_GAIN\s*=\s*[^;]+", "VISION_X_GAIN = 5.0f", config, count=1)
+            config = re.sub(r"LOCK_CONFIRM_FRAMES\s*=\s*[^;]+", "LOCK_CONFIRM_FRAMES = 7", config, count=1)
+            config = re.sub(r"LOCK_STABLE_MS\s*=\s*[^;]+", "LOCK_STABLE_MS = 80", config, count=1)
             (folder / "RawMaterialPositionConfig.h").write_text(config, encoding="utf-8")
             contract = folder / "independence.cpp"
             contract.write_text('''#include "RawMaterialPositioning.h"
 namespace P = RawMaterialPositionConfig;
 static_assert(P::Previous::SETTINGS.m5OffsetTenthDeg == 123);
 static_assert(P::Previous::SETTINGS.vision.xGain == 5);
+static_assert(P::Previous::SETTINGS.vision.lockFrames == 7);
+static_assert(P::Previous::SETTINGS.vision.lockStableMs == 80);
 static_assert(P::Next::SETTINGS.m5OffsetTenthDeg == NEXT_ANGLE);
 static_assert(P::Next::SETTINGS.vision.xGain == NEXT_GAIN);
-'''.replace("NEXT_ANGLE", next_angle).replace("NEXT_GAIN", next_gain), encoding="utf-8")
+static_assert(P::Next::SETTINGS.vision.lockFrames == NEXT_FRAMES);
+static_assert(P::Next::SETTINGS.vision.lockStableMs == NEXT_STABLE_MS);
+'''.replace("NEXT_ANGLE", next_angle).replace("NEXT_GAIN", next_gain)
+                .replace("NEXT_FRAMES", next_frames).replace("NEXT_STABLE_MS", next_stable_ms), encoding="utf-8")
             self.compile_contract(contract, (folder,))
 
 

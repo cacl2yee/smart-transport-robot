@@ -1,12 +1,11 @@
 // 在RawPickupRuntimeImpl.h匿名命名空间内包含，只有开启邻位功能才执行新动作。
-enum class RawNeighborResult : uint8_t { NotSelected, Ready, Failed };
+enum class RawNeighborResult : uint8_t { NotSelected, Ready, Retarget, Failed };
 enum class RawNoColorResult : uint8_t { None, Moved, Failed };
 
 RawMaterialChassisAssist::Assist rawChassisAssist;
 RawMaterialChassisAssist::Vector rawAssistLocalPerMm{};
 long rawAssistWheelOrigin[4] = {};
 float rawAssistOriginX = 0, rawAssistOriginY = 0;
-RawMaterialMemory::Site rawActivePickupSite = RawMaterialMemory::Site::Anchor;
 
 void captureRawChassisReference()
 {
@@ -24,17 +23,20 @@ void captureRawChassisReference()
     rawAssistLocalPerMm.y *= MotionConfig::POSITION_SCALE;
 }
 
-bool moveRawChassisAssistTo(float distanceMm)
+bool moveRawChassisAssistTo(float distanceMm, bool verticalAlreadyReady = false)
 {
     namespace AssistConfig = RawMaterialChassisAssistConfig;
     distanceMm = std::clamp(distanceMm, 0.0f, AssistConfig::MAX_APPROACH_MM);
     const float deltaMm = rawChassisAssist.deltaTo(distanceMm);
     if (deltaMm == 0) return true;
-    if (fabsf(verticalCommandPosition - Config::VERTICAL_HIGH_POSITION) > 0.5f)
-        moveVertical(Config::VERTICAL_HIGH_POSITION,
-                     activeActionMotion->m7LiftVelocity, activeActionMotion->m7LiftAcceleration);
-    if (!waitVerticalArrival()) return false;
-    // 底盘平移期间保持M6当前目标，靠近与退回均不发送额外M6运动命令。
+    if (!verticalAlreadyReady)
+    {
+        if (fabsf(verticalCommandPosition - Config::VERTICAL_HIGH_POSITION) > 0.5f)
+            moveVertical(Config::VERTICAL_HIGH_POSITION,
+                         activeActionMotion->m7LiftVelocity, activeActionMotion->m7LiftAcceleration);
+        if (!waitVerticalArrival()) return false;
+    }
+    // 本函数不发送M6命令；普通补偿保持M6，调用方也可先启动M6以与底盘并行。
 
     // 以原停车点的轮组步数为基准下发绝对目标，避免多次小步的取整误差累计。
     const long xp = lroundf(rawAssistLocalPerMm.x * distanceMm * PulseNum_mm);
@@ -125,14 +127,15 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
     using RawMaterialMemory::Site;
     if (!RawMaterialPositionConfig::ENABLED || !RawMaterialMemoryConfig::ENABLED || !pickupReferenceValid)
         return RawNeighborResult::NotSelected;
-    const Site site = rawMaterialMemory.siteForColor(expectedColor);
+    const Site site = selectedRawPickupSite(expectedColor);
     const auto *settings = RawMaterialPositioning::profile(site);
     if (!settings || !rawMaterialPositions.get(Site::Anchor).locked) return RawNeighborResult::NotSelected;
+    prepareRawTrackingVisit(site, expectedColor);
     const bool repeating = rawPickupHistory.sameSite(site);
-    const float initialDistance = RawMaterialPositioning::neighborSite(rawActivePickupSite) ? rawChassisAssist.distance() :
-        rawMaterialPositions.get(Site::Anchor).chassisApproachMm;
+    const bool fromAnchor = rawActivePickupSite == Site::Anchor;
     const auto target = rawPickupHistory.reuse(site,
-        rawMaterialPositions.targetAtChassis(site, *settings, rawMaterialPositionLimits(), initialDistance));
+        rawMaterialPositions.transitionTarget(rawActivePickupSite, site, *settings,
+                                              rawMaterialPositionLimits(), rawChassisAssist.distance()));
     rawActivePickupSite = site;
     // 首件流程也可能在建立参考后选中邻位，必须在任何预伸长/换位前开始暂存。
     rawMaterialMemory.beginPickup();
@@ -140,22 +143,46 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
     Serial.print("RAW SITE select/locked/M5/M6="); Serial.print(static_cast<uint8_t>(site));
     Serial.print('/'); Serial.print(target.locked); Serial.print('/'); Serial.print(target.pose.m5);
     Serial.print('/'); Serial.println(target.pose.m6);
-    // 保持原防干涉顺序：M7先高位、M6先收回，再转M5并伸到邻位。
+    // M7先高位；现在位转邻位不先收回M6，其他换位仍沿用原顺序。
+    bool verticalArrivalChecked = false;
     if (fabsf(verticalCommandPosition - Config::VERTICAL_HIGH_POSITION) > 0.5f)
     {
         moveVertical(Config::VERTICAL_HIGH_POSITION,
                      activeActionMotion->m7LiftVelocity, activeActionMotion->m7LiftAcceleration);
         if (!waitVerticalArrival()) return RawNeighborResult::Failed;
+        verticalArrivalChecked = true;
     }
-    // 已锁定位置直接恢复其底盘坐标；首次识别的邻位从原基准开始标定。
-    // 底盘平移期间M6仍保持当前伸长，之后才执行机械臂换位顺序。
-    if (!moveRawChassisAssistTo(target.chassisApproachMm)) return RawNeighborResult::Failed;
-    if (fabsf(horizontalCommandPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
-        moveHorizontal(Config::HORIZONTAL_RESET_POSITION);
-    baseAxis.moveTo(target.pose.m5);
-    if (fabsf(horizontalCommandPosition - target.pose.m6) > 0.5f) moveHorizontal(target.pose.m6);
+    if (fromAnchor)
+    {
+        if (!verticalArrivalChecked && !waitVerticalArrival()) return RawNeighborResult::Failed;
+        // M5转向时保留M6伸长；转向后异步下发M6目标，随后底盘立即开始移动。
+        baseAxis.moveTo(target.pose.m5);
+        const bool moveM6 = fabsf(horizontalCommandPosition - target.pose.m6) > 0.5f;
+        if (moveM6) startHorizontalMove(target.pose.m6);
+        const uint32_t m6StartedAt = millis();
+        const uint32_t m6WaitMs = phaseDelayMs(activeActionMotion->m6SettleMs);
+        Serial.println("RAW ANCHOR TO NEIGHBOR: direct M6 motion overlaps chassis approach");
+        if (!moveRawChassisAssistTo(target.chassisApproachMm, true)) return RawNeighborResult::Failed;
+        // 底盘和M6各自完成等待后才允许后续清帧、识别；不把两段动作等待简单相加。
+        while (moveM6 && millis() - m6StartedAt < m6WaitMs) serviceLockedChassis();
+        if (moveM6) clearTtlReceiveBuffer();
+    }
+    else
+    {
+        // 邻位间仍按保存的底盘坐标切换，M6先收回再转M5并伸到目标。
+        if (!moveRawChassisAssistTo(target.chassisApproachMm)) return RawNeighborResult::Failed;
+        if (fabsf(horizontalCommandPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
+            moveHorizontal(Config::HORIZONTAL_RESET_POSITION);
+        baseAxis.moveTo(target.pose.m5);
+        if (fabsf(horizontalCommandPosition - target.pose.m6) > 0.5f) moveHorizontal(target.pose.m6);
+    }
     focusRawMaterialSite(site);
+    // 仅未锁定邻位的识别定位，额外补偿M6预伸长误差；复用已固定姿态直接跳过。
+    if (!target.locked)
+        delay(RawMaterialPositionConfig::NeighborRetarget::POST_PREEXTENSION_WAIT_MS);
+    // 清帧必须在动作及本次适用的等待之后，丢弃预伸长期间积累的画面。
     camera.discard();
+    rawMaterialTracker.preextensionComplete(); // 动作及本次适用的等待均结束，旧帧已清空。
 
     bool m6AtMaximum = target.m6AtMaximum;
     if (m6AtMaximum) Serial.println("RAW SITE: M6 fixed at maximum; apply configured limit recognition rule");
@@ -165,6 +192,8 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
     uint32_t lastCorrection = 0;
     bool corrected = false;
     bool assistLimitLogged = false;
+    bool poseLocked = target.locked;
+    uint8_t geometryColor = 0;
     RawMaterialChassisAssist::NoColorSearch noColorSearch;
     RawMaterialChassisAssist::InwardCorrection inwardCorrection;
     noColorSearch.reset(millis());
@@ -174,14 +203,42 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
         serviceLockedChassis();
         VisionFrame frame;
         const bool frameReceived = camera.poll(frame);
-        const auto emptySearch = searchRawNoColor(noColorSearch, frameReceived ? frame.color : 0, site, repeating);
+        const bool holdingForArrival = poseLocked && rawMaterialTracker.waitingAt(site);
+        const auto emptySearch = searchRawNoColor(noColorSearch, frameReceived ? frame.color : 0, site,
+                                                  repeating || holdingForArrival);
         if (emptySearch == RawNoColorResult::Failed) return RawNeighborResult::Failed;
         if (emptySearch == RawNoColorResult::Moved) { lockGate.reset(); continue; }
         if (!frameReceived) { delay(1); continue; }
+        const auto tracking = observeRawTracking(frame, expectedColor);
+        if (tracking.action == RawMaterialTracking::Action::Move)
+        {
+            Serial.print("RAW PHASE: site/seen/target/new site=");
+            Serial.print(static_cast<uint8_t>(site)); Serial.print('/'); Serial.print(frame.color);
+            Serial.print('/'); Serial.print(expectedColor); Serial.print('/');
+            Serial.println(static_cast<uint8_t>(tracking.destination));
+            return RawNeighborResult::Retarget; // 立即退出调整，交给独立选位状态。
+        }
+        if (tracking.action == RawMaterialTracking::Action::Confirming)
+        { lockGate.reset(); rawChassisAssist.resetGate(); continue; }
+        const bool waitingForTarget = tracking.action == RawMaterialTracking::Action::WaitHere;
+        const uint8_t aimColor = waitingForTarget ? frame.color : expectedColor;
+        if (frame.color != aimColor)
+        {
+            // 三色尚未学完整时，继续保留原旁路观察，不阻塞旧抓取逻辑。
+            const bool ignoreY = m6AtMaximum && vision.ignoreYAtM6Max;
+            observeRawMaterialMemory({frame.dx - vision.centerXOffsetPx,
+                                      ignoreY ? 0 : frame.dy - vision.centerYOffsetPx, frame.color});
+            lockGate.reset(); rawChassisAssist.resetGate(); continue;
+        }
+        if (geometryColor != aimColor)
+        {
+            geometryColor = aimColor; lockGate.reset(); rawChassisAssist.resetGate();
+            inwardCorrection = RawMaterialChassisAssist::InwardCorrection{};
+        }
         const int dx = frame.dx - vision.centerXOffsetPx;
         const int dy = frame.dy - vision.centerYOffsetPx;
-        const auto inward = repeating ? RawMaterialChassisAssist::Decision::None :
-            correctRawM6Inward(inwardCorrection, frame.color, expectedColor, dy, vision.m6Sign);
+        const auto inward = repeating || (poseLocked && waitingForTarget) ? RawMaterialChassisAssist::Decision::None :
+            correctRawM6Inward(inwardCorrection, frame.color, aimColor, dy, vision.m6Sign);
         if (inward != RawMaterialChassisAssist::Decision::None)
         {
             lockGate.reset();
@@ -196,10 +253,10 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
         // 记忆与邻位识别使用相同的独立中心补偿及M6限位规则。
         const VisionFrame memoryFrame{dx, ignoreY ? 0 : dy, frame.color};
         observeRawMaterialMemory(memoryFrame);
-        if (frame.color != expectedColor) { lockGate.reset(); rawChassisAssist.resetGate(); continue; }
         // 固定后的底盘距离和M5/M6作为一整组复用；相机只确认目标，不再改动姿态。
-        if (target.locked)
+        if (poseLocked)
         {
+            if (waitingForTarget) continue; // 已按先经过的物料锁定，保持姿态等任务色，不能夹错色。
             if (rawChassisAssist.shouldGripAtLimit(site,
                     m6AtMaximum && horizontalCommandPosition >= Config::HORIZONTAL_MAX_POSITION,
                     frame.color, expectedColor) ||
@@ -207,9 +264,9 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
                 return RawNeighborResult::Ready;
             continue;
         }
-        const auto assistance = rawChassisAssist.observe(site, m6AtMaximum, frame.color, expectedColor,
+        const auto assistance = rawChassisAssist.observe(site, m6AtMaximum, frame.color, aimColor,
                                                         dy, vision.m6Sign, millis());
-        if (rawChassisAssist.shouldGripAtLimit(site,
+        if (!waitingForTarget && rawChassisAssist.shouldGripAtLimit(site,
                 m6AtMaximum && horizontalCommandPosition >= Config::HORIZONTAL_MAX_POSITION,
                 frame.color, expectedColor))
         {
@@ -242,12 +299,19 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
             }
             continue; // 每次移动后必须重新接收目标色，禁止用移动前的帧下降。
         }
-        if (lockGate.observe(frame.color, expectedColor, dx, dy, millis(), vision, m6AtMaximum))
+        if (lockGate.observe(frame.color, aimColor, dx, dy, millis(), vision, m6AtMaximum))
         {
             rawMaterialPositions.lock(site, {baseAxis.position(), horizontalCommandPosition},
                                       rawMaterialPositionLimits(), m6AtMaximum, rawChassisAssist.distance());
             Serial.print("RAW SITE LOCKED site/M5/M6="); Serial.print(static_cast<uint8_t>(site));
             Serial.print('/'); Serial.print(baseAxis.position()); Serial.print('/'); Serial.println(horizontalCommandPosition);
+            if (waitingForTarget)
+            {
+                poseLocked = true;
+                Serial.print("RAW PRELOCK: observed color/await target=");
+                Serial.print(frame.color); Serial.print('/'); Serial.println(expectedColor);
+                continue;
+            }
             return RawNeighborResult::Ready;
         }
         if (!RawMaterialPositioning::centered(dx, dy, vision.lockRadiusPx, ignoreY) &&

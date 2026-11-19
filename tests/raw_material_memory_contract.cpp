@@ -184,7 +184,7 @@ constexpr bool abortedPickupDoesNotRotate()
 }
 static_assert(abortedPickupDoesNotRotate(), "Aborted pickup rolls back tentative colors, site focus and history; previous-site pickup and new-batch reset remain correct");
 
-constexpr bool wrongColorKeepsSelectedSite()
+constexpr bool ordinaryFramesKeepSelectedSite()
 {
     constexpr Site sites[] = {Site::Previous, Site::Next};
     for (const auto site : sites)
@@ -212,4 +212,4 @@ constexpr bool wrongColorKeepsSelectedSite()
     }
     return true;
 }
-static_assert(wrongColorKeepsSelectedSite(), "Non-target colors at either neighbor keep the selected site and digits unchanged; only a completed grip advances once");
+static_assert(ordinaryFramesKeepSelectedSite(), "Ordinary observations keep the selected site and digits unchanged; retargeting requires a separate post-extension event");
