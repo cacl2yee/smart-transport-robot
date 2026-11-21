@@ -1,5 +1,6 @@
 #include "GridRobotNavigator.h"
 #include "GridChassisTest/Config.h"
+#include "GridChassisTest/PositionConfig.h"
 #include "MotionConfig.h"
 #include "PID.h"
 #include <algorithm>
@@ -45,7 +46,8 @@ void Navigator::recordPosition(Grid::Cell cell, float &x, float &y)
 void Navigator::shiftAtParking(bool departing)
 {
     const float left = departing ? Grid::PARKING_SIDE_SHIFT_MM : -Grid::PARKING_SIDE_SHIFT_MM;
-    chassis_.moveLocal(0.0f, left * POSITION_SCALE, MOVE_RPM, ACCELERATION_TIME_S);
+    chassis_.moveLocal(0.0f, left * Grid::PositionConfig::POSITION_SCALE_X,
+                       MOVE_RPM, GridTiming::ACCELERATION_TIME_S);
     phase_ = departing ? Phase::DepartureShift : Phase::ParkingShift;
 }
 
@@ -109,7 +111,7 @@ Progress Navigator::serviceHeading(float yaw, uint32_t sequence)
     const float rpm = fabsf(error) < GridTiming::ROTATION_SLOW_ERROR_RAD
         ? std::max(GridTiming::ROTATION_MIN_RPM, ROTATE_RPM * fabsf(error) / GridTiming::ROTATION_SLOW_ERROR_RAD)
         : ROTATE_RPM;
-    chassis_.rotate(command, rpm, ACCELERATION_TIME_S);
+    chassis_.rotate(command, rpm, GridTiming::ROTATION_ACCELERATION_TIME_S);
     turnTravel_ += fabsf(command);
     ++turnCommands_;
     turning_ = true;
@@ -161,7 +163,8 @@ Progress Navigator::service(float yaw, uint32_t sequence, float &x, float &y)
     {
         const int distance = Grid::forwardDistance(current, next);
         if (distance == 0) return Progress::Fault;
-        chassis_.moveLocal(distance * POSITION_SCALE, 0.0f, MOVE_RPM, ACCELERATION_TIME_S);
+        const float scale = Grid::PositionConfig::scaleFor(Grid::facingOf(current));
+        chassis_.moveLocal(distance * scale, 0.0f, MOVE_RPM, GridTiming::ACCELERATION_TIME_S);
         ++pathIndex_;
         phase_ = Phase::Drive;
     }

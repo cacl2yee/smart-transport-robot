@@ -48,7 +48,9 @@
 
 停留时间、底盘速度以及脉冲和转向标定在 [Config.h](../include/GridChassisTest/Config.h)。SVG 为示例路线的快照。待机时可从调试串口输入 `M` 查看当前掩码、障碍编号、圆心格和小格占用状态。带 `*` 的位置已启用。
 
-移动参数与当前正式环境的普通路段一致。平移 110 rpm、原地旋转 80 rpm、加速时间 0.8 s、平移距离倍率 1.05。驱动按每转 6400 脉冲、每毫米 10 脉冲、旋转等效半径 190 mm 换算。
+网格底盘测试的平移和原地旋转速度在 [Config.h](../include/GridChassisTest/Config.h) 中调整。两个网格环境使用独立的平移和转向加速时间。平移用 `ACCELERATION_TIME_S`（1.5 s），原地转向用 `ROTATION_ACCELERATION_TIME_S`（0.8 s）。驱动按每转 6400 脉冲、每毫米 10 脉冲、旋转等效半径 190 mm 换算。
+
+两个网格环境共用 [PositionConfig.h](../include/GridChassisTest/PositionConfig.h) 中的场地 X、Y 位移补偿，初值均为 1.05。沿地图东西向移动以及启停横移使用 `POSITION_SCALE_X`，沿地图南北向移动使用 `POSITION_SCALE_Y`。系数乘在下发给轮组的平移距离上。实测用于标定时，`新系数 = 当前系数 × 计划距离 ÷ 实测距离`。
 
 HWT101 沿用正式环境的 PD9 RX、PD8 TX，115200 baud。每次启动时将车头摆正朝场地 `+Y`，以当时陀螺仪读数对齐地图航向。规划拐点先停住，再按陀螺仪实测角度转向并微调。到工作格后也确认工作朝向。连续 3 个新帧的误差都在 ±0.3° 内，才进入下一段或开始 3 秒停留。转向参数单独在 [Config.h](../include/GridChassisTest/Config.h) 调整。
 
