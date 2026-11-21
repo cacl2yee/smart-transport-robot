@@ -24,7 +24,7 @@ bool Navigator::startLeg(std::size_t leg, float x, float y, uint32_t sequence)
     if (!planReady() || leg >= mission_.legs.size() || mission_.legs[leg].count == 0) return false;
     const auto &path = mission_.legs[leg];
     const auto start = leg == 0 ? parking_ : Grid::cellOf(path.nodes[0]);
-    const auto point = Grid::centerOf(start);
+    const auto point = Grid::positionOf(start);
     if (fabsf(x - point.x) > 0.01f || fabsf(y - point.y) > 0.01f) return false;
     leg_ = leg;
     pathIndex_ = 0;
@@ -37,7 +37,7 @@ bool Navigator::startLeg(std::size_t leg, float x, float y, uint32_t sequence)
 
 void Navigator::recordPosition(Grid::Cell cell, float &x, float &y)
 {
-    const auto point = Grid::centerOf(cell);
+    const auto point = Grid::positionOf(cell);
     x = point.x;
     y = point.y;
 }
@@ -159,11 +159,10 @@ Progress Navigator::service(float yaw, uint32_t sequence, float &x, float &y)
     }
     else
     {
-        const std::size_t end = Grid::endOfStraight(path, pathIndex_);
-        const int distance = Grid::forwardDistance(current, path.nodes[end]);
+        const int distance = Grid::forwardDistance(current, next);
         if (distance == 0) return Progress::Fault;
         chassis_.moveLocal(distance * POSITION_SCALE, 0.0f, MOVE_RPM, ACCELERATION_TIME_S);
-        pathIndex_ = end;
+        ++pathIndex_;
         phase_ = Phase::Drive;
     }
     return Progress::Moving;

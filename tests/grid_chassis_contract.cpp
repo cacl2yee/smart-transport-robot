@@ -8,11 +8,13 @@ using namespace GridChassisTest;
 constexpr bool uniqueCellNumbers()
 {
     for (Cell id = 1; id <= CELL_COUNT; ++id)
-        if (cellContaining(centerOf(id)) != id || cellAt(columnOf(id), rowOf(id)) != id) return false;
+        if (cellContaining(centerOf(id)) != id || cellContaining(positionOf(id)) != id ||
+            cellAt(columnOf(id), rowOf(id)) != id) return false;
     return cellAt(-1, 0) == NO_CELL && cellAt(SIDE, 0) == NO_CELL &&
            cellContaining({FIELD_MM, FIELD_MM}) == NO_CELL;
 }
-static_assert(uniqueCellNumbers(), "All 1600 cells have unique, reversible numbers");
+static_assert(SIDE == 75 && CELL_MM == 32 && CELL_COUNT == 5625 && uniqueCellNumbers(),
+              "All 5625 cells have unique, reversible numbers on the 32mm grid");
 static_assert(OBSTACLE_SLOT_COUNT == 25 && OBSTACLE_SLOT_MM == 480 && OBSTACLE_DIAMETER_MM == 48 &&
               OBSTACLE_RADIUS_MM == 24, "Obstacle circles have a diameter of 10% of each placement cell");
 constexpr bool allObstacleSlotsMapToFineGrid()
@@ -25,13 +27,16 @@ constexpr bool allObstacleSlotsMapToFineGrid()
         seen[cell - 1] = true;
     }
     return obstacleCenterCell(0) == NO_CELL && obstacleCenterCell(26) == NO_CELL &&
-           obstacleCenterCell(1) == 165 && obstacleCenterCell(14) == 829 &&
-           obstacleCenterCell(18) == 1141 && obstacleCenterCell(25) == 1477;
+           obstacleCenterCell(1) == 533 && obstacleCenterCell(14) == 2828 &&
+           obstacleCenterCell(18) == 3938 && obstacleCenterCell(25) == 5093;
 }
 static_assert(allObstacleSlotsMapToFineGrid(), "All obstacle IDs map to distinct fine-grid centers with consistent boundary rules");
-static_assert(START_1 == 1518 && START_2 == 118, "Both start zones use the same cell numbering");
-static_assert(parkingHandoff(START_1) == 1516 && parkingHandoff(START_2) == 116,
+static_assert(START_1 == 5321 && START_2 == 371, "Both start zones use the same cell numbering");
+static_assert(parkingHandoff(START_1) == 5317 && parkingHandoff(START_2) == 367,
               "Short parking shifts connect the original start cells to the inner lane");
+static_assert(positionOf(START_1).x - positionOf(parkingHandoff(START_1)).x == 120 &&
+              positionOf(START_2).x - positionOf(parkingHandoff(START_2)).x == 120,
+              "Changing the grid resolution must preserve both 120mm parking shifts");
 
 constexpr Mission demonstration(Cell start)
 {
@@ -63,21 +68,13 @@ constexpr bool safeMission(const Mission &mission, Cell start, const Map &map = 
             else
             {
                 const int forward = forwardDistance(from, to);
-                if ((forward != CELL_MM && forward != -CELL_MM) || !map.translationClear(a, b)) return false;
+                if (forward == 0 || !map.translationClear(a, b)) return false;
+                if (i + 1 < path.count)
+                {
+                    const int next = forwardDistance(to, path.nodes[i + 1]);
+                    if (next != 0 && (forward > 0) == (next > 0)) return false;
+                }
             }
-        }
-        for (std::size_t i = 0; i + 1 < path.count;)
-        {
-            const std::size_t end = endOfStraight(path, i);
-            if (end == i)
-            {
-                if (cellOf(path.nodes[i]) != cellOf(path.nodes[i + 1])) return false;
-                ++i;
-                continue;
-            }
-            if (forwardDistance(path.nodes[i], path.nodes[end]) == 0 ||
-                !map.translationClear(cellOf(path.nodes[i]), cellOf(path.nodes[end]))) return false;
-            i = end;
         }
         at = goal;
     }
@@ -204,7 +201,7 @@ static_assert(obstacleReplacementRecoversBlockedRoute(), "A new obstacle table m
 
 constexpr bool gridRobotLocalMovementClearance()
 {
-    const Point raw = centerOf(RAW_STOP.cell);
+    const Point raw = positionOf(RAW_STOP.cell);
     const auto blockedQr = makeObstacles(std::array<ObstacleId, 1>{15});
     return GridRobot::workMovementsClear(DEMO_MAP) &&
            !GridRobot::workMovementsClear({blockedQr.data(), blockedQr.size()}) &&
@@ -219,13 +216,17 @@ constexpr bool obstacleForcesDetour()
     Path direct;
     const auto from = nodeAt(raw, RAW_STOP.facing), target = nodeAt(coarse, COARSE_STOP.facing);
     if (!plan(Map{}, from, target, direct)) return false;
-    const auto translationSteps = [](const Path &p) constexpr {
-        std::size_t count = 0;
-        for (std::size_t i = 1; i < p.count; ++i) if (cellOf(p.nodes[i]) != cellOf(p.nodes[i - 1])) ++count;
-        return count;
+    const auto travelMm = [](const Path &p) constexpr {
+        int distance = 0;
+        for (std::size_t i = 1; i < p.count; ++i)
+        {
+            const int forward = forwardDistance(p.nodes[i - 1], p.nodes[i]);
+            distance += forward < 0 ? -forward : forward;
+        }
+        return distance;
     };
     return Map{}.translationClear(raw, coarse) && !DEMO_MAP.translationClear(raw, coarse) &&
-        translationSteps(direct) == 28 && translationSteps(START_1_DEMO.legs[2]) == 54;
+        travelMm(direct) == 1680 && travelMm(START_1_DEMO.legs[2]) > travelMm(direct);
 }
 static_assert(obstacleForcesDetour(), "Raw to coarse must route around the obstacle rather than cross it");
 
@@ -248,7 +249,7 @@ constexpr bool refusesBlockedMissions()
     // Test a disconnected map with clear endpoints, then test an invalid endpoint.
     const Obstacle barrier[] = {{{1200, 1200}, 1100}};
     const Map disconnected{barrier, 1};
-    const Cell farCorner = cellContaining({150, 150});
+    const Cell farCorner = cellContaining({160, 150});
     if (!disconnected.translationClear(START_1, START_1) || !disconnected.translationClear(farCorner, farCorner) ||
         plan(disconnected, parkedNorth, nodeAt(farCorner, Facing::North), path) || path.count != 0) return false;
     if (plan(DEMO_MAP, 0, handoffNorth, path) || path.count != 0) return false;

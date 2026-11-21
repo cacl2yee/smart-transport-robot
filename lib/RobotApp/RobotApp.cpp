@@ -278,7 +278,7 @@ void selectStartZone(uint8_t zone)
     }
 
 #ifdef ROBOT_GRID_CHASSIS
-    const auto start = GridChassisTest::centerOf(GridChassisTest::startCellForZone(zone));
+    const auto start = GridChassisTest::positionOf(GridChassisTest::startCellForZone(zone));
     Current_X = start.x;
     Current_Y = start.y;
 #else
