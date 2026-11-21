@@ -19,6 +19,7 @@ constexpr uint8_t START_BUTTON_PIN = PB9;
 constexpr uint8_t DISPLAY_RX_PIN = PB15;
 constexpr uint8_t DISPLAY_TX_PIN = PB14;
 constexpr uint32_t DISPLAY_BAUDRATE = 115200;
+constexpr uint8_t DISPLAY_RX_BYTES_PER_LOOP = 32;
 
 // 单位：ms。作用：实体按键去抖，已验证值30。
 constexpr uint32_t START_BUTTON_DEBOUNCE_MS = 30;

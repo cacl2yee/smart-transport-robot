@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1365" height="1095" viewBox="0 0 1365 1095" role="img" aria-labelledby="title description">
   <title id="title">底盘路径规划测试 · 1600 个规划格与 25 个障碍放置格</title>
-  <desc id="description">40×40 规划格叠加黄色 5×5 障碍放置格。O01 至 O25 从左下角逐行编号。默认启用 O13 和 O18，图中显示启停区 1 的两轮路线。</desc>
+  <desc id="description">40×40 规划格叠加黄色 5×5 障碍放置格。O01 至 O25 从左下角逐行编号。示例启用 O13 和 O18，图中显示启停区 1 的两轮路线。</desc>
   <!-- Generated from GridChassisTest/Map.h and Planner.h using the default demonstration map. -->
   <defs><pattern id="grid" x="56" y="74" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M 24 0 H 0 V 24" fill="none" stroke="#94a3b8" stroke-width=".65"/></pattern></defs>
   <style>text{font-family:"Microsoft Yahei","Noto Sans CJK SC",sans-serif;fill:#16263c}.id{font-family:Consolas,monospace;font-size:8.2px;text-anchor:middle;paint-order:stroke;stroke:#f8fafc;stroke-width:1.15px;stroke-linejoin:round}.stop{font-family:Consolas,monospace;font-size:8.5px;font-weight:bold;text-anchor:middle;fill:white}.tick{font-size:10px;fill:#52657b}.key{font-size:13px}.muted{fill:#52657b}.panelTitle{font-size:17px;font-weight:bold}</style>
@@ -56,10 +56,12 @@
   <rect x="560" y="674" width="288" height="24" fill="#dce3eb"/>
   <rect x="968" y="674" width="48" height="24" fill="#dce3eb"/>
   <rect x="56" y="650" width="120" height="24" fill="#dce3eb"/>
-  <rect x="224" y="650" width="624" height="24" fill="#dce3eb"/>
+  <rect x="224" y="650" width="288" height="24" fill="#dce3eb"/>
+  <rect x="560" y="650" width="288" height="24" fill="#dce3eb"/>
   <rect x="968" y="650" width="48" height="24" fill="#dce3eb"/>
   <rect x="56" y="626" width="120" height="24" fill="#dce3eb"/>
-  <rect x="224" y="626" width="624" height="24" fill="#dce3eb"/>
+  <rect x="224" y="626" width="288" height="24" fill="#dce3eb"/>
+  <rect x="560" y="626" width="288" height="24" fill="#dce3eb"/>
   <rect x="968" y="626" width="48" height="24" fill="#dce3eb"/>
   <rect x="56" y="602" width="120" height="24" fill="#dce3eb"/>
   <rect x="224" y="602" width="624" height="24" fill="#dce3eb"/>
@@ -68,10 +70,10 @@
   <rect x="224" y="578" width="624" height="24" fill="#dce3eb"/>
   <rect x="968" y="578" width="48" height="24" fill="#dce3eb"/>
   <rect x="56" y="554" width="120" height="24" fill="#dce3eb"/>
-  <rect x="416" y="554" width="240" height="24" fill="#dce3eb"/>
+  <rect x="464" y="554" width="144" height="24" fill="#dce3eb"/>
   <rect x="968" y="554" width="48" height="24" fill="#dce3eb"/>
   <rect x="56" y="530" width="120" height="24" fill="#dce3eb"/>
-  <rect x="416" y="530" width="240" height="24" fill="#dce3eb"/>
+  <rect x="464" y="530" width="144" height="24" fill="#dce3eb"/>
   <rect x="968" y="530" width="48" height="24" fill="#dce3eb"/>
   <rect x="56" y="506" width="120" height="24" fill="#dce3eb"/>
   <rect x="224" y="506" width="624" height="24" fill="#dce3eb"/>
@@ -80,10 +82,12 @@
   <rect x="224" y="482" width="624" height="24" fill="#dce3eb"/>
   <rect x="968" y="482" width="48" height="24" fill="#dce3eb"/>
   <rect x="56" y="458" width="120" height="24" fill="#dce3eb"/>
-  <rect x="224" y="458" width="624" height="24" fill="#dce3eb"/>
+  <rect x="224" y="458" width="288" height="24" fill="#dce3eb"/>
+  <rect x="560" y="458" width="288" height="24" fill="#dce3eb"/>
   <rect x="968" y="458" width="48" height="24" fill="#dce3eb"/>
   <rect x="56" y="434" width="120" height="24" fill="#dce3eb"/>
-  <rect x="224" y="434" width="624" height="24" fill="#dce3eb"/>
+  <rect x="224" y="434" width="288" height="24" fill="#dce3eb"/>
+  <rect x="560" y="434" width="288" height="24" fill="#dce3eb"/>
   <rect x="968" y="434" width="48" height="24" fill="#dce3eb"/>
   <rect x="56" y="410" width="120" height="24" fill="#dce3eb"/>
   <rect x="224" y="410" width="624" height="24" fill="#dce3eb"/>
@@ -104,10 +108,12 @@
   <rect x="224" y="290" width="624" height="24" fill="#dce3eb"/>
   <rect x="968" y="290" width="48" height="24" fill="#dce3eb"/>
   <rect x="56" y="266" width="48" height="24" fill="#dce3eb"/>
-  <rect x="224" y="266" width="624" height="24" fill="#dce3eb"/>
+  <rect x="224" y="266" width="288" height="24" fill="#dce3eb"/>
+  <rect x="560" y="266" width="288" height="24" fill="#dce3eb"/>
   <rect x="968" y="266" width="48" height="24" fill="#dce3eb"/>
   <rect x="56" y="242" width="48" height="24" fill="#dce3eb"/>
-  <rect x="224" y="242" width="624" height="24" fill="#dce3eb"/>
+  <rect x="224" y="242" width="288" height="24" fill="#dce3eb"/>
+  <rect x="560" y="242" width="288" height="24" fill="#dce3eb"/>
   <rect x="968" y="242" width="48" height="24" fill="#dce3eb"/>
   <rect x="56" y="218" width="48" height="24" fill="#dce3eb"/>
   <rect x="968" y="218" width="48" height="24" fill="#dce3eb"/>
@@ -141,8 +147,8 @@
   <polyline points="548,878 212,878 212,566" fill="none" stroke="#aa6324" stroke-width="3" opacity="0.51" stroke-linejoin="round" stroke-linecap="round"/>
   <polyline points="212,566 212,182 908,182 908,134" fill="none" stroke="#805999" stroke-width="3" opacity="0.51" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
   <polyline points="212,566 212,206 548,206" fill="none" stroke="#b13c66" stroke-width="5" opacity="0.62" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 8"/>
-  <circle cx="536" cy="554" r="48" fill="#334155" fill-opacity=".52" stroke="#273446" stroke-width="2"><title>O13 (1200,1200) mm，直径 240 mm</title></circle>
-  <circle cx="536" cy="362" r="48" fill="#334155" fill-opacity=".52" stroke="#273446" stroke-width="2"><title>O18 (1200,1680) mm，直径 240 mm</title></circle>
+  <circle cx="536" cy="554" r="9.6" fill="#334155" fill-opacity=".52" stroke="#273446" stroke-width="2"><title>O13 (1200,1200) mm，直径 48 mm</title></circle>
+  <circle cx="536" cy="362" r="9.6" fill="#334155" fill-opacity=".52" stroke="#273446" stroke-width="2"><title>O18 (1200,1680) mm，直径 48 mm</title></circle>
   <g><title>O01</title><rect x="138" y="932.5" width="28" height="11" rx="3" fill="#fff4bb" stroke="#ba8a23" stroke-width=".6"/><text x="152" y="941" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O01</text></g>
   <g><title>O02</title><rect x="330" y="932.5" width="28" height="11" rx="3" fill="#fff4bb" stroke="#ba8a23" stroke-width=".6"/><text x="344" y="941" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O02</text></g>
   <g><title>O03</title><rect x="522" y="932.5" width="28" height="11" rx="3" fill="#fff4bb" stroke="#ba8a23" stroke-width=".6"/><text x="536" y="941" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O03</text></g>
@@ -155,12 +161,12 @@
   <g><title>O10</title><rect x="906" y="740.5" width="28" height="11" rx="3" fill="#fff4bb" stroke="#ba8a23" stroke-width=".6"/><text x="920" y="749" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O10</text></g>
   <g><title>O11</title><rect x="138" y="548.5" width="28" height="11" rx="3" fill="#fff4bb" stroke="#ba8a23" stroke-width=".6"/><text x="152" y="557" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O11</text></g>
   <g><title>O12</title><rect x="330" y="548.5" width="28" height="11" rx="3" fill="#fff4bb" stroke="#ba8a23" stroke-width=".6"/><text x="344" y="557" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O12</text></g>
-  <g><title>O13 · 已启用</title><rect x="522" y="548.5" width="28" height="11" rx="3" fill="#ffe066" stroke="#ba8a23" stroke-width=".6"/><text x="536" y="557" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O13</text></g>
+  <g><title>O13 · 已启用</title><rect x="522" y="528.5" width="28" height="11" rx="3" fill="#ffe066" stroke="#ba8a23" stroke-width=".6"/><text x="536" y="537" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O13</text></g>
   <g><title>O14</title><rect x="714" y="548.5" width="28" height="11" rx="3" fill="#fff4bb" stroke="#ba8a23" stroke-width=".6"/><text x="728" y="557" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O14</text></g>
   <g><title>O15</title><rect x="906" y="548.5" width="28" height="11" rx="3" fill="#fff4bb" stroke="#ba8a23" stroke-width=".6"/><text x="920" y="557" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O15</text></g>
   <g><title>O16</title><rect x="138" y="356.5" width="28" height="11" rx="3" fill="#fff4bb" stroke="#ba8a23" stroke-width=".6"/><text x="152" y="365" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O16</text></g>
   <g><title>O17</title><rect x="330" y="356.5" width="28" height="11" rx="3" fill="#fff4bb" stroke="#ba8a23" stroke-width=".6"/><text x="344" y="365" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O17</text></g>
-  <g><title>O18 · 已启用</title><rect x="522" y="356.5" width="28" height="11" rx="3" fill="#ffe066" stroke="#ba8a23" stroke-width=".6"/><text x="536" y="365" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O18</text></g>
+  <g><title>O18 · 已启用</title><rect x="522" y="336.5" width="28" height="11" rx="3" fill="#ffe066" stroke="#ba8a23" stroke-width=".6"/><text x="536" y="345" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O18</text></g>
   <g><title>O19</title><rect x="714" y="356.5" width="28" height="11" rx="3" fill="#fff4bb" stroke="#ba8a23" stroke-width=".6"/><text x="728" y="365" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O19</text></g>
   <g><title>O20</title><rect x="906" y="356.5" width="28" height="11" rx="3" fill="#fff4bb" stroke="#ba8a23" stroke-width=".6"/><text x="920" y="365" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O20</text></g>
   <g><title>O21</title><rect x="138" y="164.5" width="28" height="11" rx="3" fill="#fff4bb" stroke="#ba8a23" stroke-width=".6"/><text x="152" y="173" text-anchor="middle" font-family="Consolas,monospace" font-size="8.5" font-weight="bold">O21</text></g>
@@ -253,10 +259,10 @@
   <rect x="1057" y="249" width="15" height="12" rx="2" fill="#a9c8fe"/>
   <text x="1082" y="260" class="key">蓝色 · 启停区</text>
   <rect x="1057" y="279" width="15" height="12" rx="2" fill="#1e293b"/>
-  <text x="1082" y="290" class="key">圆形 · 启用障碍（直径 240 mm）</text>
+  <text x="1082" y="290" class="key">圆形 · 启用障碍（直径 48 mm）</text>
   <rect x="1057" y="304" width="15" height="12" rx="2" fill="#fff4bb" stroke="#ba8a23"/>
   <text x="1082" y="315" class="key">黄色虚线 · 障碍放置格 O01–O25</text>
-  <text x="1057" y="335" class="panelTitle">默认两轮路线 · 启停区 1</text>
+  <text x="1057" y="335" class="panelTitle">示例两轮路线 · 启停区 1</text>
   <rect x="1057" y="355" width="15" height="12" rx="2" fill="#455db7"/>
   <text x="1082" y="366" class="key">内侧启停格 → 二维码 · 17 步</text>
   <rect x="1057" y="384" width="15" height="12" rx="2" fill="#60834e"/>

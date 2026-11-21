@@ -3,9 +3,12 @@
 #include <PID.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "GridChassisTest/Config.h"
 #include "GridChassisTest/Planner.h"
+#include "GridChassisTest/ScreenInput.h"
+#include "RobotConfig.h"
 
 namespace
 {
@@ -17,10 +20,14 @@ AccelStepper wheel2(AccelStepper::DRIVER, Pins::STEP_PINS[1], Pins::DIR_PINS[1],
 AccelStepper wheel3(AccelStepper::DRIVER, Pins::STEP_PINS[2], Pins::DIR_PINS[2], 0, 0, false);
 AccelStepper wheel4(AccelStepper::DRIVER, Pins::STEP_PINS[3], Pins::DIR_PINS[3], 0, 0, false);
 AccelStepper *const wheels[] = {&wheel1, &wheel2, &wheel3, &wheel4};
+HardwareSerial screenSerial(RobotConfig::DISPLAY_RX_PIN, RobotConfig::DISPLAY_TX_PIN);
+ScreenInput screenInput;
 
 enum class State { Ready, DriverReset, DriverSettle, DepartureShift, Travel, Turning, WorkHeading, Dwell, ParkingShift, Complete, Stopped };
 State state = State::Ready;
 Mission mission;
+Cell startCell = NO_CELL;
+bool missionReady = false;
 std::size_t legIndex = 0, pathIndex = 0;
 uint32_t stateSince = 0;
 bool buttonSample = HIGH, buttonStable = HIGH;
@@ -239,16 +246,98 @@ void startLeg()
 
 void startRun()
 {
-    // 先检查所有路段和工作点的转向空间，再启用驱动器。
-    if (!planMission(DEMO_MAP, Pins::START_CELL, mission)) { stop("NO_SAFE_MISSION_PATH"); return; }
+    if (!missionReady)
+    {
+        Serial.print("START_IGNORED ");
+        Serial.println(!screenInput.obstaclesReceived() ? "WAIT_OBS" :
+                       startCell == NO_CELL ? "WAIT_SEL" : "NO_SAFE_MISSION_PATH");
+        return;
+    }
     legIndex = 0;
     digitalWrite(Pins::ENABLE_PIN, HIGH);
     enter(State::DriverReset);
-    Serial.println("GRID_PLAN_READY");
+    Serial.println("PB9 start button pressed");
+    screenSerial.print("t1.txt=\"RUN\"\xff\xff\xff");
+}
+
+void showZoneStatus(const char *status)
+{
+    char command[40];
+    std::snprintf(command, sizeof(command), "t1.txt=\"ZONE%d %s\"\xff\xff\xff",
+                  startCell == START_1 ? 1 : 2, status);
+    screenSerial.print(command);
+}
+
+void planScreenMission()
+{
+    missionReady = false;
+    if (!screenInput.obstaclesReceived())
+    {
+        Serial.println("WAIT_OBS");
+        showZoneStatus("WAIT OBS");
+        return;
+    }
+    const auto obstacles = obstaclesFromMask(screenInput.mask());
+    missionReady = planMission(obstacles.map(), startCell, mission);
+    if (!missionReady)
+    {
+        Serial.println("NO_SAFE_MISSION_PATH");
+        showZoneStatus("NO PATH");
+        return;
+    }
+    Serial.print("GRID_PLAN_READY start_cell="); Serial.println(startCell);
+    showZoneStatus("READY");
+}
+
+void selectStartZone(uint8_t zone)
+{
+    startCell = startCellForZone(zone);
+    Serial.print("Selected start zone: "); Serial.println(zone);
+    screenSerial.print("page run\xff\xff\xff");
+    showZoneStatus("SELECTED");
+    screenSerial.print("x0.val=0\xff\xff\xff");
+    screenSerial.print("t3.txt=\"\"\xff\xff\xff");
+    planScreenMission();
+}
+
+void pollScreen()
+{
+    const bool acceptingSetup = state == State::Ready || state == State::Complete;
+    for (uint8_t read = 0; read < RobotConfig::DISPLAY_RX_BYTES_PER_LOOP && screenSerial.available(); ++read)
+    {
+        const auto byte = static_cast<uint8_t>(screenSerial.read());
+        if (!acceptingSetup) continue;
+        const auto event = screenInput.read(byte);
+        switch (event)
+        {
+        case ScreenInput::Event::Obstacles:
+            Serial.print("OBS mask="); Serial.println(screenInput.mask());
+            if (startCell != NO_CELL) planScreenMission();
+            break;
+        case ScreenInput::Event::InvalidObstacles:
+            Serial.println("OBS_INVALID");
+            break;
+        case ScreenInput::Event::Zone1:
+            selectStartZone(1);
+            break;
+        case ScreenInput::Event::Zone2:
+            selectStartZone(2);
+            break;
+        case ScreenInput::Event::None:
+            break;
+        }
+    }
 }
 
 void printGrid()
 {
+    const auto obstacles = obstaclesFromMask(screenInput.mask());
+    const Map map = obstacles.map();
+    if (screenInput.obstaclesReceived())
+    {
+        Serial.print("OBS mask="); Serial.println(screenInput.mask());
+    }
+    else Serial.println("WAIT_OBS");
     Serial.println("OBSTACLE SLOTS (Oxx:center fine cell), top to bottom; * active");
     for (int row = OBSTACLE_GRID_SIDE - 1; row >= 0; --row)
     {
@@ -257,7 +346,7 @@ void printGrid()
             const auto id = static_cast<ObstacleId>(row * OBSTACLE_GRID_SIDE + column + 1);
             Serial.print(id < 10 ? "O0" : "O"); Serial.print(id);
             Serial.print(':'); Serial.print(obstacleCenterCell(id));
-            if (std::find(DEMO_OBSTACLE_IDS.begin(), DEMO_OBSTACLE_IDS.end(), id) != DEMO_OBSTACLE_IDS.end())
+            if (obstacleSelected(screenInput.mask(), id))
                 Serial.print('*');
             Serial.print(' ');
         }
@@ -271,7 +360,7 @@ void printGrid()
         for (int column = 0; column < SIDE; ++column)
         {
             const Cell cell = cellAt(column, row);
-            char marker = DEMO_MAP.translationClear(cell, cell) ? '.' : '#';
+            char marker = map.translationClear(cell, cell) ? '.' : '#';
             if (cell == START_1 || cell == START_2) marker = 'S';
             for (const auto &work : WORK_STOPS) if (work.cell == cell) marker = 'W';
             Serial.print(cell); Serial.print(marker); Serial.print(' ');
@@ -330,6 +419,10 @@ void serviceState()
             {
                 enter(State::Complete);
                 Serial.println("COMPLETE returned to start cell");
+                screenSerial.print("t1.txt=\"COMPLETE\"\xff\xff\xff");
+                screenInput = ScreenInput{};
+                startCell = NO_CELL;
+                missionReady = false;
             }
             break;
         case State::Ready:
@@ -352,14 +445,15 @@ void setup()
         motor->enableOutputs();
     }
     Serial.begin(Pins::CONSOLE_BAUD);
+    screenSerial.begin(RobotConfig::DISPLAY_BAUDRATE, SERIAL_8N1);
     Serial_WTIMU.begin(WTIMU_BAUDRATE);
-    Serial.print("GRID READY start_cell="); Serial.print(Pins::START_CELL);
-    Serial.println(" yaw_deg=90 PB9=start/stop M=map S=stop");
+    Serial.println("GRID WAIT_OBS then SEL:1 or SEL:2; yaw_deg=90 PB9=start/stop M=map S=stop");
 }
 
 void loop()
 {
     pollImu();
+    pollScreen();
     const bool pressed = startButtonPressed(millis());
     const int command = Serial.available() ? Serial.read() : -1;
     if (state == State::Ready || state == State::Complete)

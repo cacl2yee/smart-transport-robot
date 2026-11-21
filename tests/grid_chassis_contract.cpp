@@ -1,5 +1,6 @@
 #include "GridChassisTest/Planner.h"
 #include "GridChassisTest/Heading.h"
+#include "GridChassisTest/ScreenInput.h"
 #include "GridRobot/Route.h"
 
 using namespace GridChassisTest;
@@ -12,8 +13,8 @@ constexpr bool uniqueCellNumbers()
            cellContaining({FIELD_MM, FIELD_MM}) == NO_CELL;
 }
 static_assert(uniqueCellNumbers(), "All 1600 cells have unique, reversible numbers");
-static_assert(OBSTACLE_SLOT_COUNT == 25 && OBSTACLE_SLOT_MM == 480 && OBSTACLE_DIAMETER_MM == 240,
-              "Obstacle placement covers the field with half-cell diameter circles");
+static_assert(OBSTACLE_SLOT_COUNT == 25 && OBSTACLE_SLOT_MM == 480 && OBSTACLE_DIAMETER_MM == 48 &&
+              OBSTACLE_RADIUS_MM == 24, "Obstacle circles have a diameter of 10% of each placement cell");
 constexpr bool allObstacleSlotsMapToFineGrid()
 {
     std::array<bool, CELL_COUNT> seen{};
@@ -103,24 +104,111 @@ constexpr bool completesBothRounds(const Mission &mission, Cell start)
 static_assert(completesBothRounds(START_1_DEMO, START_1) && completesBothRounds(START_2_DEMO, START_2),
               "One QR visit, two raw/coarse/temporary rounds and return only after round two");
 
+template<std::size_t N>
+constexpr ScreenInput::Event feedScreen(ScreenInput &input, const char (&bytes)[N])
+{
+    using Event = ScreenInput::Event;
+    Event result = Event::None;
+    for (std::size_t i = 0; i + 1 < N; ++i)
+    {
+        const auto event = input.read(bytes[i]);
+        if (event != Event::None) result = event;
+    }
+    return result;
+}
+
+constexpr bool screenProtocol()
+{
+    using Event = ScreenInput::Event;
+    ScreenInput input;
+    if (input.obstaclesReceived() || feedScreen(input, "\r\n\r") != Event::None) return false;
+    if (feedScreen(input, "\rOBS:") != Event::None || input.obstaclesReceived() ||
+        feedScreen(input, "0\r\n") != Event::Obstacles || !input.obstaclesReceived() || input.mask() != 0) return false;
+    if (feedScreen(input, "SEL:1") != Event::Zone1 ||
+        feedScreen(input, "\rSEL:\x02\x00\x00\x00\r\n") != Event::Zone2) return false;
+    if (feedScreen(input, "\x01\xff\xff\xff" "e\x03\x02\x00\xff\xff\xff" "SEL:1") != Event::Zone1 ||
+        feedScreen(input, "SEL:\x00\x02\x00\x00") != Event::Zone2) return false;
+    if (feedScreen(input, "\rOBS:33554431\r\n") != Event::Obstacles || input.mask() != MAX_OBSTACLE_MASK) return false;
+    if (feedScreen(input, "\rOBS:33554432\r\n") != Event::InvalidObstacles ||
+        feedScreen(input, "\rOBS:42949672960\r\n") != Event::InvalidObstacles ||
+        feedScreen(input, "\rOBS:12x\r\n") != Event::InvalidObstacles ||
+        feedScreen(input, "\rOBS:-1\r\n") != Event::InvalidObstacles ||
+        feedScreen(input, "\rOBS:1\n2\r\n") != Event::InvalidObstacles ||
+        feedScreen(input, "\rOBS:1\x00\r\n") != Event::InvalidObstacles ||
+        feedScreen(input, "\rOBS:\r\n") != Event::InvalidObstacles || input.mask() != MAX_OBSTACLE_MASK) return false;
+    return feedScreen(input, "\rOBS:0000000000\r\n") == Event::Obstacles &&
+           input.obstaclesReceived() && input.mask() == 0;
+}
+static_assert(screenProtocol(), "TJC must distinguish an empty obstacle table, malformed frames and both SEL encodings");
+
+constexpr bool screenMaskMapsEverySlot()
+{
+    const auto all = obstaclesFromMask(MAX_OBSTACLE_MASK);
+    if (all.count != 25 || obstaclesFromMask(0).count != 0) return false;
+    for (ObstacleId slot = 1; slot <= OBSTACLE_SLOT_COUNT; ++slot)
+    {
+        const auto single = obstaclesFromMask(ObstacleMask{1} << (slot - 1));
+        const auto center = all.entries[slot - 1].center;
+        if (single.count != 1 || single.entries[0].center.x != center.x || single.entries[0].center.y != center.y ||
+            center.x != 480 * ((slot - 1) % 5) + 240 || center.y != 480 * ((slot - 1) / 5) + 240 ||
+            all.entries[slot - 1].radius != OBSTACLE_RADIUS_MM) return false;
+    }
+    return true;
+}
+static_assert(screenMaskMapsEverySlot(), "All 25 mask bits must map to the matching obstacle centers");
+
 constexpr bool gridRobotMission(uint8_t zone)
 {
     Mission mission;
-    const Cell start = GridRobot::parkingCell(zone);
-    return GridRobot::planMission(zone, mission) && safeMission(mission, start, GridRobot::MAP) &&
+    ScreenInput input;
+    if (feedScreen(input, "\rOBS:135168\r\n") != ScreenInput::Event::Obstacles) return false;
+    const auto obstacles = obstaclesFromMask(input.mask());
+    const auto map = obstacles.map();
+    const Cell start = startCellForZone(zone);
+    return obstacles.count == 2 && !map.translationClear(RAW_STOP.cell, COARSE_STOP.cell) &&
+           GridRobot::planMission(map, start, mission) && safeMission(mission, start, map) &&
            completesBothRounds(mission, start);
 }
 static_assert(gridRobotMission(1) && gridRobotMission(2),
               "The full robot must be able to plan both rounds with its QR and raw work motions checked");
-static_assert(GridRobot::parkingCell(0) == NO_CELL, "The full robot must require a selected parking zone");
+static_assert(startCellForZone(0) == NO_CELL, "The grid needs a selected parking zone");
+
+constexpr bool zoneOneWithObstacles8And20()
+{
+    ScreenInput input;
+    if (feedScreen(input, "\rOBS:524416\r\n") != ScreenInput::Event::Obstacles ||
+        feedScreen(input, "SEL:1") != ScreenInput::Event::Zone1) return false;
+    const auto table = obstaclesFromMask(input.mask());
+    const auto map = table.map();
+    Mission mission;
+    return table.count == 2 && map.turnClear(COARSE_STOP.cell) &&
+           GridRobot::planMission(map, START_1, mission) &&
+           safeMission(mission, START_1, map) && completesBothRounds(mission, START_1);
+}
+static_assert(zoneOneWithObstacles8And20(), "The reported screen settings must permit both rounds from zone one");
+
+constexpr bool obstacleReplacementRecoversBlockedRoute()
+{
+    ScreenInput input;
+    Mission mission;
+    if (feedScreen(input, "\rOBS:33554431\r\n") != ScreenInput::Event::Obstacles) return false;
+    const auto blocked = obstaclesFromMask(input.mask());
+    if (planMission(blocked.map(), START_1, mission) ||
+        GridRobot::planMission(blocked.map(), START_1, mission)) return false;
+    if (feedScreen(input, "\rOBS:0\r\n") != ScreenInput::Event::Obstacles) return false;
+    const auto clear = obstaclesFromMask(input.mask());
+    return clear.count == 0 && clear.map().translationClear(RAW_STOP.cell, COARSE_STOP.cell) &&
+           GridRobot::planMission(clear.map(), START_1, mission) && safeMission(mission, START_1, clear.map());
+}
+static_assert(obstacleReplacementRecoversBlockedRoute(), "A new obstacle table must replace a blocked map before planning");
 
 constexpr bool gridRobotLocalMovementClearance()
 {
     const Point raw = centerOf(RAW_STOP.cell);
     const auto blockedQr = makeObstacles(std::array<ObstacleId, 1>{15});
-    return GridRobot::workMovementsClear(GridRobot::MAP) &&
+    return GridRobot::workMovementsClear(DEMO_MAP) &&
            !GridRobot::workMovementsClear({blockedQr.data(), blockedQr.size()}) &&
-           !GridRobot::MAP.translationClearBetween(raw, {raw.x, raw.y + 100}) &&
+           !DEMO_MAP.translationClearBetween(raw, {raw.x, raw.y + 100}) &&
            !DEMO_MAP.translationClearBetween({1200, 1200}, {1200, 1200});
 }
 static_assert(gridRobotLocalMovementClearance(), "Scanning and raw approach must fit the grid work sites");

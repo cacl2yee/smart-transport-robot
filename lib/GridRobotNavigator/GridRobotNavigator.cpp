@@ -11,15 +11,17 @@ namespace Grid = GridChassisTest;
 namespace GridTiming = GridChassisTest::Config;
 using namespace MotionConfig;
 
-bool Navigator::prepare(uint8_t zone)
+bool Navigator::prepare(const Grid::Map &map, Grid::Cell start)
 {
-    parking_ = parkingCell(zone);
-    return planMission(zone, mission_);
+    parking_ = Grid::NO_CELL;
+    if (!GridRobot::planMission(map, start, mission_)) return false;
+    parking_ = start;
+    return true;
 }
 
 bool Navigator::startLeg(std::size_t leg, float x, float y, uint32_t sequence)
 {
-    if (leg >= mission_.legs.size() || mission_.legs[leg].count == 0) return false;
+    if (!planReady() || leg >= mission_.legs.size() || mission_.legs[leg].count == 0) return false;
     const auto &path = mission_.legs[leg];
     const auto start = leg == 0 ? parking_ : Grid::cellOf(path.nodes[0]);
     const auto point = Grid::centerOf(start);
