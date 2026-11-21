@@ -1,5 +1,6 @@
 #include "GridChassisTest/Planner.h"
 #include "GridChassisTest/Heading.h"
+#include "GridRobot/Route.h"
 
 using namespace GridChassisTest;
 
@@ -37,10 +38,10 @@ constexpr Mission demonstration(Cell start)
     return planMission(DEMO_MAP, start, mission) ? mission : Mission{};
 }
 
-constexpr bool safeMission(const Mission &mission, Cell start)
+constexpr bool safeMission(const Mission &mission, Cell start, const Map &map = DEMO_MAP)
 {
     const Cell handoff = parkingHandoff(start);
-    if (!DEMO_MAP.translationClear(start, handoff) || !DEMO_MAP.translationClear(handoff, start)) return false;
+    if (!map.translationClear(start, handoff) || !map.translationClear(handoff, start)) return false;
     const RouteNode origin = nodeAt(handoff, START_FACING);
     RouteNode at = origin;
     for (std::size_t leg = 0; leg < LEG_COUNT; ++leg)
@@ -48,7 +49,7 @@ constexpr bool safeMission(const Mission &mission, Cell start)
         const Path &path = mission.legs[leg];
         const RouteNode goal = leg < WORK_STOP_COUNT ? nodeAt(WORK_STOPS[leg].cell, WORK_STOPS[leg].facing) : origin;
         if (path.count < 2 || path.nodes[0] != at || path.nodes[path.count - 1] != goal) return false;
-        if (leg < WORK_STOP_COUNT && !DEMO_MAP.turnClear(cellOf(goal))) return false;
+        if (leg < WORK_STOP_COUNT && !map.turnClear(cellOf(goal))) return false;
         for (std::size_t i = 1; i < path.count; ++i)
         {
             const RouteNode from = path.nodes[i - 1], to = path.nodes[i];
@@ -56,12 +57,12 @@ constexpr bool safeMission(const Mission &mission, Cell start)
             if (a == b)
             {
                 const int turn = (int(facingOf(to)) - int(facingOf(from)) + 4) % 4;
-                if ((turn != 1 && turn != 3) || !DEMO_MAP.turnClear(a)) return false;
+                if ((turn != 1 && turn != 3) || !map.turnClear(a)) return false;
             }
             else
             {
                 const int forward = forwardDistance(from, to);
-                if ((forward != CELL_MM && forward != -CELL_MM) || !DEMO_MAP.translationClear(a, b)) return false;
+                if ((forward != CELL_MM && forward != -CELL_MM) || !map.translationClear(a, b)) return false;
             }
         }
         for (std::size_t i = 0; i + 1 < path.count;)
@@ -74,7 +75,7 @@ constexpr bool safeMission(const Mission &mission, Cell start)
                 continue;
             }
             if (forwardDistance(path.nodes[i], path.nodes[end]) == 0 ||
-                !DEMO_MAP.translationClear(cellOf(path.nodes[i]), cellOf(path.nodes[end]))) return false;
+                !map.translationClear(cellOf(path.nodes[i]), cellOf(path.nodes[end]))) return false;
             i = end;
         }
         at = goal;
@@ -101,6 +102,28 @@ constexpr bool completesBothRounds(const Mission &mission, Cell start)
 }
 static_assert(completesBothRounds(START_1_DEMO, START_1) && completesBothRounds(START_2_DEMO, START_2),
               "One QR visit, two raw/coarse/temporary rounds and return only after round two");
+
+constexpr bool gridRobotMission(uint8_t zone)
+{
+    Mission mission;
+    const Cell start = GridRobot::parkingCell(zone);
+    return GridRobot::planMission(zone, mission) && safeMission(mission, start, GridRobot::MAP) &&
+           completesBothRounds(mission, start);
+}
+static_assert(gridRobotMission(1) && gridRobotMission(2),
+              "The full robot must be able to plan both rounds with its QR and raw work motions checked");
+static_assert(GridRobot::parkingCell(0) == NO_CELL, "The full robot must require a selected parking zone");
+
+constexpr bool gridRobotLocalMovementClearance()
+{
+    const Point raw = centerOf(RAW_STOP.cell);
+    const auto blockedQr = makeObstacles(std::array<ObstacleId, 1>{15});
+    return GridRobot::workMovementsClear(GridRobot::MAP) &&
+           !GridRobot::workMovementsClear({blockedQr.data(), blockedQr.size()}) &&
+           !GridRobot::MAP.translationClearBetween(raw, {raw.x, raw.y + 100}) &&
+           !DEMO_MAP.translationClearBetween({1200, 1200}, {1200, 1200});
+}
+static_assert(gridRobotLocalMovementClearance(), "Scanning and raw approach must fit the grid work sites");
 
 constexpr bool obstacleForcesDetour()
 {

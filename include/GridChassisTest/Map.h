@@ -60,26 +60,28 @@ constexpr Cell obstacleCenterCell(ObstacleId id) { return cellContaining(obstacl
 // 仅列出的编号放置实障碍。例如 14 表示 O14。可调整数组长度来增减数量。
 constexpr std::array<ObstacleId, 2> DEMO_OBSTACLE_IDS{13, 18};
 
-constexpr bool validDemoObstacleIds()
+template<std::size_t Count>
+constexpr bool validObstacleIds(const std::array<ObstacleId, Count> &ids)
 {
-    for (std::size_t i = 0; i < DEMO_OBSTACLE_IDS.size(); ++i)
+    for (std::size_t i = 0; i < ids.size(); ++i)
     {
-        if (!validObstacleId(DEMO_OBSTACLE_IDS[i])) return false;
+        if (!validObstacleId(ids[i])) return false;
         for (std::size_t j = 0; j < i; ++j)
-            if (DEMO_OBSTACLE_IDS[i] == DEMO_OBSTACLE_IDS[j]) return false;
+            if (ids[i] == ids[j]) return false;
     }
     return true;
 }
-static_assert(validDemoObstacleIds(), "Choose distinct obstacle IDs from O01 through O25");
+static_assert(validObstacleIds(DEMO_OBSTACLE_IDS), "Choose distinct obstacle IDs from O01 through O25");
 
-constexpr auto demoObstacles()
+template<std::size_t Count>
+constexpr auto makeObstacles(const std::array<ObstacleId, Count> &ids)
 {
-    std::array<Obstacle, DEMO_OBSTACLE_IDS.size()> obstacles{};
+    std::array<Obstacle, Count> obstacles{};
     for (std::size_t i = 0; i < obstacles.size(); ++i)
-        obstacles[i] = {obstacleCenter(DEMO_OBSTACLE_IDS[i]), OBSTACLE_RADIUS_MM};
+        obstacles[i] = {obstacleCenter(ids[i]), OBSTACLE_RADIUS_MM};
     return obstacles;
 }
-constexpr auto DEMO_OBSTACLES = demoObstacles();
+constexpr auto DEMO_OBSTACLES = makeObstacles(DEMO_OBSTACLE_IDS);
 
 // 赛题图 1 名义位置。原料盘以 X=1200 为中心，按最大 85mm 场内侵入量取包围盒。
 constexpr Box NO_DRIVE_AREAS[] = {
@@ -161,7 +163,11 @@ struct Map
     constexpr bool translationClear(Cell from, Cell to) const
     {
         if (!validCell(from) || !validCell(to)) return false;
-        const Point a = centerOf(from), b = centerOf(to);
+        return translationClearBetween(centerOf(from), centerOf(to));
+    }
+
+    constexpr bool translationClearBetween(Point a, Point b) const
+    {
         if (a.x != b.x && a.y != b.y) return false;
         const Box sweep = expanded({a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y,
                                     a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y}, BODY_HALF_MM);
