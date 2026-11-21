@@ -39,15 +39,25 @@ constexpr Point centerOf(Cell cell)
 
 // 独立的障碍放置层。O01 从左下角起，先向右，再向上逐行编号。
 using ObstacleId = uint8_t;
+using ObstacleMask = uint32_t;
 constexpr int OBSTACLE_GRID_SIDE = 5;
 constexpr int OBSTACLE_SLOT_COUNT = OBSTACLE_GRID_SIDE * OBSTACLE_GRID_SIDE;
+static_assert(OBSTACLE_SLOT_COUNT < 32, "Obstacle mask must fit in 32 bits");
+constexpr ObstacleMask MAX_OBSTACLE_MASK = (ObstacleMask{1} << OBSTACLE_SLOT_COUNT) - 1;
 constexpr int OBSTACLE_SLOT_MM = FIELD_MM / OBSTACLE_GRID_SIDE;
-constexpr int OBSTACLE_DIAMETER_MM = OBSTACLE_SLOT_MM / 2;
+constexpr int OBSTACLE_DIAMETER_PERCENT = 10; // 圆形障碍直径占放置格边长的百分比。
+constexpr int OBSTACLE_DIAMETER_MM = OBSTACLE_SLOT_MM * OBSTACLE_DIAMETER_PERCENT / 100;
 constexpr int OBSTACLE_RADIUS_MM = OBSTACLE_DIAMETER_MM / 2;
 static_assert(FIELD_MM % OBSTACLE_GRID_SIDE == 0 && OBSTACLE_SLOT_MM % CELL_MM == 0 &&
-              OBSTACLE_SLOT_MM % 4 == 0, "Obstacle grid must align with the fine grid and use an integral radius");
+              OBSTACLE_DIAMETER_PERCENT > 0 && OBSTACLE_DIAMETER_PERCENT <= 100 &&
+              (OBSTACLE_SLOT_MM * OBSTACLE_DIAMETER_PERCENT) % 200 == 0,
+              "Obstacle grid must align with the fine grid and use an integral radius");
 
 constexpr bool validObstacleId(ObstacleId id) { return id > 0 && id <= OBSTACLE_SLOT_COUNT; }
+constexpr bool obstacleSelected(ObstacleMask mask, ObstacleId id)
+{
+    return validObstacleId(id) && (mask & (ObstacleMask{1} << (id - 1))) != 0;
+}
 constexpr Point obstacleCenter(ObstacleId id)
 {
     if (!validObstacleId(id)) return {-1, -1};
@@ -112,6 +122,12 @@ constexpr Point directionOf(Facing facing)
 
 constexpr Cell START_1 = cellContaining({2250, 2250});
 constexpr Cell START_2 = cellContaining({2250, 150});
+constexpr Cell startCellForZone(uint8_t zone)
+{
+    if (zone == 1) return START_1;
+    if (zone == 2) return START_2;
+    return NO_CELL;
+}
 constexpr Facing START_FACING = Facing::North;
 // 仅出发与最终入位横移。切到有转向净空的内侧列后才执行规划路径。
 constexpr int PARKING_SIDE_SHIFT_MM = 120;
@@ -202,6 +218,25 @@ struct Map
         return true;
     }
 };
+
+struct ObstacleTable
+{
+    std::array<Obstacle, OBSTACLE_SLOT_COUNT> entries{};
+    std::size_t count = 0;
+
+    constexpr Map map() const { return {entries.data(), count}; }
+};
+
+constexpr ObstacleTable obstaclesFromMask(ObstacleMask mask)
+{
+    ObstacleTable table;
+    for (ObstacleId id = 1; id <= OBSTACLE_SLOT_COUNT; ++id)
+    {
+        if (obstacleSelected(mask, id))
+            table.entries[table.count++] = {obstacleCenter(id), OBSTACLE_RADIUS_MM};
+    }
+    return table;
+}
 
 constexpr Map DEMO_MAP{DEMO_OBSTACLES.data(), DEMO_OBSTACLES.size()};
 }

@@ -16,6 +16,7 @@
 #include "RawMaterialMemoryDisplay.h"
 #ifdef ROBOT_GRID_CHASSIS
 #include "GridChassisTest/Config.h"
+#include "GridChassisTest/ScreenInput.h"
 #include "GridRobotNavigator.h"
 #endif
 
@@ -35,6 +36,7 @@ HardwareSerial Serial_TJCHMI(RobotConfig::DISPLAY_RX_PIN,
 Chassis chassis;
 #ifdef ROBOT_GRID_CHASSIS
 GridRobot::Navigator gridNavigator(chassis);
+GridChassisTest::ScreenInput gridScreenInput;
 static_assert(ROUTE_COUNT == GridChassisTest::LEG_COUNT, "The grid and task routes must have the same stops");
 constexpr float activeQrSearchDistanceMm = GridRobot::QR_SEARCH_DISTANCE_MM;
 uint32_t gridImuSampleAt = 0;
@@ -126,8 +128,10 @@ bool startButtonStableState = HIGH;
 uint32_t startButtonChangedTime = 0;
 bool startZoneSelected = false;
 uint8_t selectedStartZone = 0;
+#ifndef ROBOT_GRID_CHASSIS
 char screenRxBuffer[16] = {0};
 uint8_t screenRxLength = 0;
+#endif
 bool routeSegmentActive = false;
 bool finalMoveChunk = false;
 float moveChunkX = 0.0f;
@@ -145,6 +149,31 @@ float qrCenterSearchTargetOffsetMm = activeQrSearchDistanceMm;
 bool gridImuFresh()
 {
     return imuReady && millis() - gridImuSampleAt <= GridChassisTest::Config::IMU_FRAME_TIMEOUT_MS;
+}
+
+void showGridPlanBlock()
+{
+    Serial_TJCHMI.print(gridScreenInput.obstaclesReceived() ? "t1.txt=\"NO PATH\"\xff\xff\xff" :
+                                                          "t1.txt=\"WAIT OBS\"\xff\xff\xff");
+}
+
+bool prepareGridPlan(uint8_t zone)
+{
+    if (!gridScreenInput.obstaclesReceived())
+    {
+        Serial.println("WAIT_OBS");
+        showGridPlanBlock();
+        return false;
+    }
+    const auto obstacles = GridChassisTest::obstaclesFromMask(gridScreenInput.mask());
+    if (!gridNavigator.prepare(obstacles.map(), GridChassisTest::startCellForZone(zone)))
+    {
+        Serial.println("NO_SAFE_MISSION_PATH");
+        showGridPlanBlock();
+        return false;
+    }
+    Serial.print("GRID_PLAN_READY zone="); Serial.println(zone);
+    return true;
 }
 
 void stopGridChassis(const char *reason)
@@ -178,6 +207,15 @@ void beginHeadingCorrection(float target, HeadingCorrectionPurpose purpose)
 
 void onStartClick()
 {
+#ifdef ROBOT_GRID_CHASSIS
+    if (moveState == START_WAIT && !gridNavigator.planReady())
+    {
+        Serial.print("PB9 ignored: ");
+        Serial.println(!gridScreenInput.obstaclesReceived() ? "WAIT_OBS" :
+                       selectedStartZone == 0 ? "WAIT_SEL" : "NO_SAFE_MISSION_PATH");
+        return;
+    }
+#endif
     const bool readyToStart =
         moveState == START_WAIT && armHardwareReady;
     const bool readyToRetry = moveState == ARM_ERROR;
@@ -240,7 +278,7 @@ void selectStartZone(uint8_t zone)
     }
 
 #ifdef ROBOT_GRID_CHASSIS
-    const auto start = GridChassisTest::centerOf(GridRobot::parkingCell(zone));
+    const auto start = GridChassisTest::centerOf(GridChassisTest::startCellForZone(zone));
     Current_X = start.x;
     Current_Y = start.y;
 #else
@@ -260,10 +298,44 @@ void selectStartZone(uint8_t zone)
     Serial_TJCHMI.print("t3.txt=\"\"\xff\xff\xff");
     // 选择启停区并确认后立即自检；自检完成后才允许一键启动。
     moveState = ARM_INITIALIZE;
+#ifdef ROBOT_GRID_CHASSIS
+    prepareGridPlan(zone);
+#endif
 }
 
 void updateScreenInput()
 {
+#ifdef ROBOT_GRID_CHASSIS
+    using Event = GridChassisTest::ScreenInput::Event;
+    for (uint8_t read = 0; read < RobotConfig::DISPLAY_RX_BYTES_PER_LOOP && Serial_TJCHMI.available(); ++read)
+    {
+        const auto incoming = static_cast<uint8_t>(Serial_TJCHMI.read());
+        if (moveState != START_WAIT && moveState != ARM_INITIALIZE) continue;
+        switch (gridScreenInput.read(incoming))
+        {
+        case Event::Obstacles:
+            Serial.print("OBS mask="); Serial.println(gridScreenInput.mask());
+            if (startZoneSelected)
+            {
+                startFlag = false;
+                if (prepareGridPlan(selectedStartZone) && moveState == START_WAIT)
+                    Serial_TJCHMI.print("t1.txt=\"GRID READY\"\xff\xff\xff");
+            }
+            break;
+        case Event::InvalidObstacles:
+            Serial.println("OBS_INVALID");
+            break;
+        case Event::Zone1:
+            selectStartZone(1);
+            break;
+        case Event::Zone2:
+            selectStartZone(2);
+            break;
+        case Event::None:
+            break;
+        }
+    }
+#else
     while (Serial_TJCHMI.available())
     {
         const uint8_t incoming = static_cast<uint8_t>(Serial_TJCHMI.read());
@@ -317,6 +389,7 @@ void updateScreenInput()
             }
         }
     }
+#endif
 }
 
 bool motorsStopped()
@@ -936,8 +1009,12 @@ void RobotApp_Setup()
     FinalTask_SetRawMaterialMemoryListener(showRawMaterialMemory);
     Serial_QR.begin(QR_BAUDRATE);
     delay(200);
+#ifdef ROBOT_GRID_CHASSIS
+    Serial.println("GRID WAIT_OBS then SEL:1 or SEL:2");
+#else
     Serial_TJCHMI.print("page prepare\xff\xff\xff");
     Serial.println("Waiting for start-zone selection: SEL:1 or SEL:2");
+#endif
 
     chassis.begin();
     IMU_Init();
@@ -1021,6 +1098,11 @@ void RobotApp_Loop()
         }
         // 机械臂初始化可能造成瞬时压降；出发前重新复位并使能四个底盘驱动器。
         chassis.reenableOutputs();
+#ifdef ROBOT_GRID_CHASSIS
+        if (!gridNavigator.planReady())
+            showGridPlanBlock();
+        else
+#endif
         Serial_TJCHMI.print(ENABLE_ARM_INITIALIZATION
                                 ? "t1.txt=\"ARM OK - READY\"\xff\xff\xff"
                                 : "t1.txt=\"READY\"\xff\xff\xff");
@@ -1031,7 +1113,7 @@ void RobotApp_Loop()
 #ifdef ROBOT_GRID_CHASSIS
         if (gridImuFresh() && millis() - stateTime >= START_DELAY_MS)
         {
-            if (!gridNavigator.prepare(selectedStartZone))
+            if (!gridNavigator.planReady())
             {
                 stopGridChassis("NO_SAFE_MISSION_PATH");
                 break;

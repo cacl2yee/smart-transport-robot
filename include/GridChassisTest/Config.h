@@ -48,9 +48,7 @@ constexpr uint32_t IMU_FRAME_TIMEOUT_MS = 300;
 constexpr uint8_t IMU_RX_BYTES_PER_LOOP = 32;
 
 constexpr uint32_t WORK_DWELL_MS = 3000;
-constexpr Cell START_CELL = START_1; // 可选 START_2，仍使用同一张地图。
 
-static_assert(START_CELL == START_1 || START_CELL == START_2, "Select one of the two parking cells");
 static_assert(PULSES_PER_REV > 0 && PULSES_PER_MM > 0 && ROTATION_RADIUS_MM > 0 &&
               MOVE_RPM > 0 && ROTATE_RPM > 0 && ACCELERATION_TIME_S > 0 && POSITION_SCALE > 0,
               "Invalid grid test motor calibration");

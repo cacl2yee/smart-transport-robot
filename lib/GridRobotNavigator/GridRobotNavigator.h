@@ -13,7 +13,8 @@ class Navigator
 public:
     explicit Navigator(Chassis &chassis) : chassis_(chassis) {}
 
-    bool prepare(uint8_t zone);
+    bool prepare(const GridChassisTest::Map &map, GridChassisTest::Cell start);
+    bool planReady() const { return GridChassisTest::validCell(parking_); }
     bool startLeg(std::size_t leg, float x, float y, uint32_t sequence);
     Progress service(float yaw, uint32_t sequence, float &x, float &y);
 
