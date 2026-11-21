@@ -20,7 +20,8 @@ constexpr bool validNode(RouteNode node) { return node != 0 && node <= ROUTE_NOD
 
 struct Path
 {
-    std::array<RouteNode, ROUTE_NODE_COUNT> nodes{};
+    // 仅保存直行段的端点与转向节点。
+    std::array<RouteNode, CELL_COUNT> nodes{};
     std::size_t count = 0;
 };
 
@@ -32,22 +33,11 @@ struct Mission
 constexpr int forwardDistance(RouteNode from, RouteNode to)
 {
     if (facingOf(from) != facingOf(to)) return 0;
-    const Point a = centerOf(cellOf(from)), b = centerOf(cellOf(to));
+    const Point a = positionOf(cellOf(from)), b = positionOf(cellOf(to));
     const Point direction = directionOf(facingOf(from));
     const int dx = b.x - a.x, dy = b.y - a.y;
     if (dx * direction.y != dy * direction.x) return 0;
     return dx * direction.x + dy * direction.y;
-}
-
-constexpr std::size_t endOfStraight(const Path &path, std::size_t start)
-{
-    if (start + 1 >= path.count) return start;
-    const int distance = forwardDistance(path.nodes[start], path.nodes[start + 1]);
-    if (distance == 0) return start;
-    std::size_t end = start + 1;
-    while (end + 1 < path.count && forwardDistance(path.nodes[end], path.nodes[end + 1]) == distance)
-        ++end;
-    return end;
 }
 
 // 用格号和车头朝向做 BFS。平移只沿当前航向，转向在当前格完成。
@@ -92,12 +82,31 @@ constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path)
     if (parent[to] == 0) return false;
 
     std::size_t length = 1;
-    for (RouteNode node = to; node != from; node = parent[node]) ++length;
-    RouteNode node = to;
-    for (std::size_t i = length; i > 0; --i)
+    path.nodes[0] = to;
+    int nextDirection = 0;
+    for (RouteNode node = to; node != from;)
     {
-        path.nodes[i - 1] = node;
-        node = parent[node];
+        const RouteNode previous = parent[node];
+        const int distance = forwardDistance(previous, node);
+        const int direction = (distance > 0) - (distance < 0);
+        if (node != to && (direction == 0 || direction != nextDirection))
+        {
+            if (length == path.nodes.size()) return false;
+            path.nodes[length++] = node;
+        }
+        nextDirection = direction;
+        node = previous;
+    }
+    if (from != to)
+    {
+        if (length == path.nodes.size()) return false;
+        path.nodes[length++] = from;
+    }
+    for (std::size_t i = 0; i < length / 2; ++i)
+    {
+        const auto node = path.nodes[i];
+        path.nodes[i] = path.nodes[length - 1 - i];
+        path.nodes[length - 1 - i] = node;
     }
     path.count = length;
     return true;

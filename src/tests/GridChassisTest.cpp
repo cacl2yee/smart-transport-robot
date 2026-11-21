@@ -210,10 +210,9 @@ void advanceSegment()
             startHeadingCorrection(facingOf(next));
             return;
         }
-        const std::size_t end = endOfStraight(path, pathIndex);
-        const int distanceMm = forwardDistance(current, path.nodes[end]);
+        const int distanceMm = forwardDistance(current, next);
         if (distanceMm == 0) { stop("INVALID_FORWARD_SEGMENT"); return; }
-        pathIndex = end;
+        ++pathIndex;
         moveWheels(std::lround(distanceMm * Pins::POSITION_SCALE * Pins::PULSES_PER_MM), 0, Pins::MOVE_RPM);
         enter(State::Travel);
         return;

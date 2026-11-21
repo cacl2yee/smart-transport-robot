@@ -9,10 +9,10 @@ namespace GridChassisTest
 using Cell = uint16_t;
 constexpr Cell NO_CELL = 0;
 constexpr int FIELD_MM = 2400;
-constexpr int CELL_MM = 60;
-constexpr int SIDE = FIELD_MM / CELL_MM;
+constexpr int SIDE = 75;
+constexpr int CELL_MM = FIELD_MM / SIDE;
 constexpr std::size_t CELL_COUNT = SIDE * SIDE;
-static_assert(FIELD_MM % CELL_MM == 0 && CELL_COUNT < UINT16_MAX, "Invalid grid dimensions");
+static_assert(FIELD_MM % SIDE == 0 && CELL_COUNT < UINT16_MAX, "Invalid grid dimensions");
 
 struct Point { int x, y; };
 struct Box { int minX, minY, maxX, maxY; };
@@ -120,8 +120,10 @@ constexpr Point directionOf(Facing facing)
     return directions[static_cast<int>(facing)];
 }
 
-constexpr Cell START_1 = cellContaining({2250, 2250});
-constexpr Cell START_2 = cellContaining({2250, 150});
+constexpr Point START_1_POSITION{2250, 2250};
+constexpr Point START_2_POSITION{2250, 150};
+constexpr Cell START_1 = cellContaining(START_1_POSITION);
+constexpr Cell START_2 = cellContaining(START_2_POSITION);
 constexpr Cell startCellForZone(uint8_t zone)
 {
     if (zone == 1) return START_1;
@@ -131,20 +133,67 @@ constexpr Cell startCellForZone(uint8_t zone)
 constexpr Facing START_FACING = Facing::North;
 // 仅出发与最终入位横移。切到有转向净空的内侧列后才执行规划路径。
 constexpr int PARKING_SIDE_SHIFT_MM = 120;
-static_assert(PARKING_SIDE_SHIFT_MM > 0 && PARKING_SIDE_SHIFT_MM % CELL_MM == 0,
-              "Parking shift must end on the planning lattice");
+static_assert(PARKING_SIDE_SHIFT_MM > 0, "Parking shift must move toward the inner lane");
+
+constexpr Point QR_POSITION{2130, 1230};
+constexpr Point RAW_POSITION{1230, 2070};
+constexpr Point COARSE_POSITION{1230, 390};
+constexpr Point TEMPORARY_POSITION{390, 1170};
+
+constexpr Point shiftedParkingPosition(Point parking)
+{
+    return {parking.x - PARKING_SIDE_SHIFT_MM, parking.y};
+}
+
+// 每个格沿同一行或一列行驶。含已标定位置的行列通过精确坐标，其余采用格中心。
+constexpr Point CALIBRATED_POSITIONS[]{
+    START_1_POSITION, START_2_POSITION,
+    shiftedParkingPosition(START_1_POSITION), shiftedParkingPosition(START_2_POSITION),
+    QR_POSITION, RAW_POSITION, COARSE_POSITION, TEMPORARY_POSITION,
+};
+
+constexpr auto planningAxis(bool horizontal)
+{
+    std::array<int, SIDE> coordinates{};
+    for (int i = 0; i < SIDE; ++i) coordinates[i] = i * CELL_MM + CELL_MM / 2;
+    for (const Point point : CALIBRATED_POSITIONS)
+    {
+        const int value = horizontal ? point.x : point.y;
+        if (value >= 0 && value < FIELD_MM) coordinates[value / CELL_MM] = value;
+    }
+    return coordinates;
+}
+constexpr auto PLANNING_X = planningAxis(true);
+constexpr auto PLANNING_Y = planningAxis(false);
+constexpr Point positionOf(Cell cell)
+{
+    return {PLANNING_X[columnOf(cell)], PLANNING_Y[rowOf(cell)]};
+}
+
+constexpr bool calibratedPositionsFitGrid()
+{
+    for (const Point expected : CALIBRATED_POSITIONS)
+    {
+        const Cell cell = cellContaining(expected);
+        if (!validCell(cell)) return false;
+        const Point actual = positionOf(cell);
+        if (actual.x != expected.x || actual.y != expected.y) return false;
+    }
+    return true;
+}
+static_assert(calibratedPositionsFitGrid(), "Grid rows and columns must contain distinct calibrated coordinates");
+
 constexpr Cell parkingHandoff(Cell parking)
 {
-    const Point p = centerOf(parking);
-    return cellContaining({p.x - PARKING_SIDE_SHIFT_MM, p.y});
+    return validCell(parking) ? cellContaining(shiftedParkingPosition(positionOf(parking))) : NO_CELL;
 }
 
 struct Stop { const char *name; Cell cell; Facing facing; };
 // 车体中心停在灰色车道上的工作位置。朝向沿用本项目各区的工作方向。
-constexpr Stop QR_STOP{"QR", cellContaining({2130, 1230}), Facing::North};
-constexpr Stop RAW_STOP{"RAW", cellContaining({1230, 2070}), Facing::West};
-constexpr Stop COARSE_STOP{"COARSE", cellContaining({1230, 390}), Facing::East};
-constexpr Stop TEMPORARY_STOP{"TEMPORARY", cellContaining({390, 1170}), Facing::South};
+constexpr Stop QR_STOP{"QR", cellContaining(QR_POSITION), Facing::North};
+constexpr Stop RAW_STOP{"RAW", cellContaining(RAW_POSITION), Facing::West};
+constexpr Stop COARSE_STOP{"COARSE", cellContaining(COARSE_POSITION), Facing::East};
+constexpr Stop TEMPORARY_STOP{"TEMPORARY", cellContaining(TEMPORARY_POSITION), Facing::South};
 
 // 出发后只停一次二维码区，两轮共用同一组工作格，第二轮暂存结束后才回起点。
 constexpr Stop WORK_STOPS[] = {
@@ -179,7 +228,7 @@ struct Map
     constexpr bool translationClear(Cell from, Cell to) const
     {
         if (!validCell(from) || !validCell(to)) return false;
-        return translationClearBetween(centerOf(from), centerOf(to));
+        return translationClearBetween(positionOf(from), positionOf(to));
     }
 
     constexpr bool translationClearBetween(Point a, Point b) const
@@ -204,7 +253,7 @@ struct Map
     constexpr bool turnClear(Cell cell) const
     {
         if (!validCell(cell)) return false;
-        const Point p = centerOf(cell);
+        const Point p = positionOf(cell);
         if (p.x < TURN_RADIUS_MM || p.y < TURN_RADIUS_MM ||
             p.x > FIELD_MM - TURN_RADIUS_MM || p.y > FIELD_MM - TURN_RADIUS_MM) return false;
         for (const Box &area : NO_DRIVE_AREAS)
