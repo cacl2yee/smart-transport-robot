@@ -7,6 +7,7 @@
 
 #include "GridChassisTest/Config.h"
 #include "GridChassisTest/Planner.h"
+#include "GridChassisTest/PositionConfig.h"
 #include "GridChassisTest/ScreenInput.h"
 #include "RobotConfig.h"
 
@@ -75,10 +76,10 @@ void stop(const char *reason)
     Serial.print("STOPPED "); Serial.println(reason);
 }
 
-void commandWheels(const long (&steps)[4], float rpm)
+void commandWheels(const long (&steps)[4], float rpm, float accelerationTimeS)
 {
     const float maxSpeed = Pins::PULSES_PER_REV * rpm / 60.0f;
-    const float acceleration = maxSpeed / Pins::ACCELERATION_TIME_S;
+    const float acceleration = maxSpeed / accelerationTimeS;
     for (std::size_t i = 0; i < 4; ++i)
     {
         wheels[i]->setMaxSpeed(maxSpeed);
@@ -87,21 +88,21 @@ void commandWheels(const long (&steps)[4], float rpm)
     }
 }
 
-void moveWheels(long forward, long turn, float rpm)
+void moveWheels(long forward, long turn, float rpm, float accelerationTimeS)
 {
     // 中间路线只下发纵向行驶或原地旋转。
     const long steps[] = {forward - turn, forward + turn, forward - turn, forward + turn};
-    commandWheels(steps, rpm);
+    commandWheels(steps, rpm, accelerationTimeS);
 }
 
 void shiftAtParking(bool departing)
 {
     // 停车位车头朝 +Y，出发向左（场地 -X）横移，最终入位向右横移。
-    const long magnitude = std::lround(PARKING_SIDE_SHIFT_MM * Pins::POSITION_SCALE * Pins::PULSES_PER_MM);
+    const long magnitude = std::lround(PARKING_SIDE_SHIFT_MM * PositionConfig::POSITION_SCALE_X * Pins::PULSES_PER_MM);
     const long left = departing ? magnitude : -magnitude;
     const long steps[] = {-left, left, left, -left};
     Serial.println(departing ? "PARKING_SHIFT_OUT" : "PARKING_SHIFT_IN");
-    commandWheels(steps, Pins::MOVE_RPM);
+    commandWheels(steps, Pins::MOVE_RPM, Pins::ACCELERATION_TIME_S);
     enter(departing ? State::DepartureShift : State::ParkingShift);
 }
 
@@ -180,7 +181,7 @@ bool serviceHeadingCorrection(uint32_t now)
     Serial.print("HEADING target_deg="); Serial.print(targetHeading / RADIANS_PER_DEGREE, 2);
     Serial.print(" measured_deg="); Serial.print(measured / RADIANS_PER_DEGREE, 2);
     Serial.print(" error_deg="); Serial.println(error / RADIANS_PER_DEGREE, 2);
-    moveWheels(0, pulses, rpm);
+    moveWheels(0, pulses, rpm, Pins::ROTATION_ACCELERATION_TIME_S);
     commandedTurn += std::abs(command);
     ++turnCommands;
     turnMoving = true;
@@ -213,7 +214,9 @@ void advanceSegment()
         const int distanceMm = forwardDistance(current, next);
         if (distanceMm == 0) { stop("INVALID_FORWARD_SEGMENT"); return; }
         ++pathIndex;
-        moveWheels(std::lround(distanceMm * Pins::POSITION_SCALE * Pins::PULSES_PER_MM), 0, Pins::MOVE_RPM);
+        const float scale = PositionConfig::scaleFor(facingOf(current));
+        moveWheels(std::lround(distanceMm * scale * Pins::PULSES_PER_MM), 0,
+                   Pins::MOVE_RPM, Pins::ACCELERATION_TIME_S);
         enter(State::Travel);
         return;
     }

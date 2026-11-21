@@ -17,10 +17,17 @@ void captureRawChassisReference()
     rawAssistWheelOrigin[1] = stepper2.currentPosition();
     rawAssistWheelOrigin[2] = stepper3.currentPosition();
     rawAssistWheelOrigin[3] = stepper4.currentPosition();
+#ifdef ROBOT_GRID_CHASSIS
+    namespace PositionConfig = GridChassisTest::PositionConfig;
+    rawAssistLocalPerMm = RawMaterialChassisAssist::fieldToLocal(
+        {AssistConfig::FIELD_DIRECTION_X * PositionConfig::POSITION_SCALE_X,
+         AssistConfig::FIELD_DIRECTION_Y * PositionConfig::POSITION_SCALE_Y}, cosf(CurrentRad), sinf(CurrentRad));
+#else
     rawAssistLocalPerMm = RawMaterialChassisAssist::fieldToLocal(
         {AssistConfig::FIELD_DIRECTION_X, AssistConfig::FIELD_DIRECTION_Y}, cosf(CurrentRad), sinf(CurrentRad));
     rawAssistLocalPerMm.x *= MotionConfig::POSITION_SCALE;
     rawAssistLocalPerMm.y *= MotionConfig::POSITION_SCALE;
+#endif
 }
 
 bool moveRawChassisAssistTo(float distanceMm, bool verticalAlreadyReady = false)

@@ -16,6 +16,7 @@
 #include "RawMaterialMemoryDisplay.h"
 #ifdef ROBOT_GRID_CHASSIS
 #include "GridChassisTest/Config.h"
+#include "GridChassisTest/PositionConfig.h"
 #include "GridChassisTest/ScreenInput.h"
 #include "GridRobotNavigator.h"
 #endif
@@ -28,7 +29,11 @@ using VisionConfig::ENABLE_VISION_PICKUP;
 using VisionConfig::REQUIRE_QR_RESULT;
 
 constexpr uint8_t START_BTN = RobotConfig::START_BUTTON_PIN;
+#ifdef ROBOT_GRID_CHASSIS
+constexpr float ACCEL_TIME_S = GridChassisTest::Config::ACCELERATION_TIME_S;
+#else
 constexpr float ACCEL_TIME_S = MotionConfig::ACCELERATION_TIME_S;
+#endif
 constexpr uint32_t ARM_POWER_STABILIZE_MS = ArmConfig::POWER_STABILIZE_MS;
 
 HardwareSerial Serial_TJCHMI(RobotConfig::DISPLAY_RX_PIN,
@@ -39,9 +44,11 @@ GridRobot::Navigator gridNavigator(chassis);
 GridChassisTest::ScreenInput gridScreenInput;
 static_assert(ROUTE_COUNT == GridChassisTest::LEG_COUNT, "The grid and task routes must have the same stops");
 constexpr float activeQrSearchDistanceMm = GridRobot::QR_SEARCH_DISTANCE_MM;
+constexpr float qrSearchPositionScale = GridChassisTest::PositionConfig::scaleFor(GridChassisTest::QR_STOP.facing);
 uint32_t gridImuSampleAt = 0;
 #else
 constexpr float activeQrSearchDistanceMm = QR_CENTER_SEARCH_DISTANCE_MM;
+constexpr float qrSearchPositionScale = POSITION_SCALE;
 #endif
 ArmController arm;
 GripperController gripperController;
@@ -1272,7 +1279,7 @@ void RobotApp_Loop()
         Serial.print(qrCenterSearchTargetOffsetMm);
         Serial.print('/');
         Serial.println(travelMm);
-        chassis.moveLocal(travelMm * POSITION_SCALE, 0.0f,
+        chassis.moveLocal(travelMm * qrSearchPositionScale, 0.0f,
                           QR_CENTER_SEARCH_RPM, ACCEL_TIME_S);
         moveState = QR_CENTER_SEARCH_WAIT;
         break;
@@ -1287,7 +1294,7 @@ void RobotApp_Loop()
                 // 扫码成功后按当前相对偏移回到地图中心，再恢复正式路线。
                 Serial.print("QR CENTER SEARCH: code ready, return(mm)=");
                 Serial.println(-qrCenterSearchOffsetMm);
-                chassis.moveLocal(-qrCenterSearchOffsetMm * POSITION_SCALE,
+                chassis.moveLocal(-qrCenterSearchOffsetMm * qrSearchPositionScale,
                                   0.0f, QR_CENTER_SEARCH_RPM,
                                   ACCEL_TIME_S);
                 moveState = QR_CENTER_RETURN_WAIT;

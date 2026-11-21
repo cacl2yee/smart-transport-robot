@@ -14,6 +14,9 @@
 #include "RawMaterialChassisAssist.h"
 #include "MoveByPosition.h"
 #include "MotionConfig.h"
+#ifdef ROBOT_GRID_CHASSIS
+#include "GridChassisTest/PositionConfig.h"
+#endif
 
 namespace Config
 {

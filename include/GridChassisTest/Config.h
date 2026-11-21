@@ -18,11 +18,12 @@ constexpr uint32_t BUTTON_DEBOUNCE_MS = 30;
 constexpr uint32_t DRIVER_RESET_MS = 5;
 constexpr uint32_t DRIVER_SETTLE_MS = 100;
 
-// 与正式环境 MotionConfig 和 MoveByPosition 的当前标定一致，供 grid 单独调整。
-constexpr float MOVE_RPM = 110.0f;
-constexpr float ROTATE_RPM = 80.0f;
-constexpr float ACCELERATION_TIME_S = 0.8f;
-constexpr float POSITION_SCALE = 1.05f; // 仅平移距离乘此倍率。
+// gridchassistest 独立的最高转速。
+constexpr float MOVE_RPM = 140.0f;
+constexpr float ROTATE_RPM = 110.0f;
+// 两个网格环境共用的移动和原地转向加速时间。
+constexpr float ACCELERATION_TIME_S = 1.5f; // 平移
+constexpr float ROTATION_ACCELERATION_TIME_S = 0.8f; // 原地转向
 constexpr float PULSES_PER_REV = 6400.0f; // 电机每转 200 整步，驱动器 32 细分。
 constexpr float PULSES_PER_MM = 10.0f;
 constexpr float ROTATION_RADIUS_MM = 190.0f;
@@ -50,7 +51,8 @@ constexpr uint8_t IMU_RX_BYTES_PER_LOOP = 32;
 constexpr uint32_t WORK_DWELL_MS = 3000;
 
 static_assert(PULSES_PER_REV > 0 && PULSES_PER_MM > 0 && ROTATION_RADIUS_MM > 0 &&
-              MOVE_RPM > 0 && ROTATE_RPM > 0 && ACCELERATION_TIME_S > 0 && POSITION_SCALE > 0,
+              MOVE_RPM > 0 && ROTATE_RPM > 0 && ACCELERATION_TIME_S > 0 &&
+              ROTATION_ACCELERATION_TIME_S > 0,
               "Invalid grid test motor calibration");
 static_assert(IMU_ANGLE_SCALE > 0 && FINAL_HEADING_TOLERANCE_RAD > 0 && HEADING_STABLE_SAMPLES > 0 &&
               IMU_RX_BYTES_PER_LOOP > 0 && IMU_FRAME_TIMEOUT_MS > 0 && ROTATION_SLOW_ERROR_RAD > 0 &&
