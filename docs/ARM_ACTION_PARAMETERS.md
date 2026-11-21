@@ -89,7 +89,9 @@ M7深度均从软件高位零点向下计，750表示下降75mm。增大表示�
 
 首次建立原料参考坐标的M6上限单独在 `RawMaterialPositionConfig.h::FirstReference::M6_MAX_POSITION_TENTH_MM` 设置，当前700（70mm）；邻位固定后使用原料区独立的总行程上限。
 
-原料区取消中间识别高度，`RawPick::M7_SCAN_POSITION_TENTH_MM`固定为0；对应的原料`M7_SCAN_VELOCITY`、`M7_SCAN_ACCELERATION`已移除。途中不预降M7，首件M5/M6对准与后续等颜色均在最高位进行，确认目标后才使用`M7_PICK_POSITION_TENTH_MM`及`M7_PICK_VELOCITY`、`M7_PICK_ACCELERATION`直接下降夹取。数字区继续使用各自的识别高度参数。
+原料区的 `RawPick::M7_SCAN_POSITION_TENTH_MM` 固定为 0，首件 M5/M6 对准与后续等颜色均在最高位进行。确认目标后，M7 根据实际到达的固定工位选择下降深度，速度和加速度使用 `M7_PICK_VELOCITY`、`M7_PICK_ACCELERATION`。
+
+现在位用 `M7_PICK_POSITION_TENTH_MM`，上一个用 `M7_PICK_PREVIOUS_POSITION_TENTH_MM`，下一个用 `M7_PICK_NEXT_POSITION_TENTH_MM`。单位均为 0.1 mm，正值表示从最高位向下的深度。
 
 物理标定数据（相机安装高度、机械臂零臂长）、引脚、轴方向和行程限位不属于每次取放的动作参数，继续按原硬件配置管理。
 

@@ -22,7 +22,6 @@ namespace Config
 {
 // -------------------- 常用抓取调试参数 --------------------
 constexpr float HORIZONTAL_INITIAL_POSITION = ArmActionConfig::RawPick::M6_INITIAL_POSITION_TENTH_MM; // [实机必调] ID6初始伸出量，80表示8 mm
-constexpr float VERTICAL_PICK_POSITION = ArmActionConfig::RawPick::M7_PICK_POSITION_TENTH_MM;    // [实机必调] ID7最终抓取深度，单位0.1 mm；统一减少20 mm
 constexpr float HIGH_POSITION_Y_OFFSET_MM = ArmActionConfig::RawPick::HIGH_POSITION_Y_OFFSET_MM;   // [实机必调] 高位相机Y方向机械补偿，单位mm
 constexpr float VISION_X_GAIN = ArmActionConfig::RawPick::VISION_X_GAIN;                // [实机必调] M5底座视觉补偿增益
 constexpr float VISION_Y_GAIN = ArmActionConfig::RawPick::VISION_Y_GAIN;                // [实机必调] ID6悬臂视觉补偿增益；原1.0，现增加50%修正量
@@ -943,6 +942,14 @@ void openRawPickGripper()
 
 #include "RawMaterialPositionRuntimeImpl.h"
 
+constexpr float rawVerticalPickPosition(RawMaterialMemory::Site site)
+{
+    using RawMaterialMemory::Site;
+    if (site == Site::Previous) return ArmActionConfig::RawPick::M7_PICK_PREVIOUS_POSITION_TENTH_MM;
+    if (site == Site::Next) return ArmActionConfig::RawPick::M7_PICK_NEXT_POSITION_TENTH_MM;
+    return ArmActionConfig::RawPick::M7_PICK_POSITION_TENTH_MM;
+}
+
 bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
                             uint8_t storageSlotNumber,
                             bool keepPreparedGripperAngle = false)
@@ -978,9 +985,9 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
             return result;
         }
         if (result != RawNeighborResult::Ready) return result;
-        Serial.println("RAW SITE: target recognized at fixed pose, use original M7 pickup");
+        Serial.println("RAW SITE: target recognized, lower to site pickup depth");
         confirmRawMaterialMemoryForGrip(expectedColor);
-        moveVertical(Config::VERTICAL_PICK_POSITION,
+        moveVertical(rawVerticalPickPosition(rawActivePickupSite),
                      Config::M7_PICK_VELOCITY, Config::M7_PICK_ACCELERATION);
         if (!waitVerticalArrival()) return RawNeighborResult::Failed;
         closeGripperAndWait();
@@ -1214,7 +1221,7 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
             }
             Serial.println("HIGH POSITION: lower to final pickup depth");
             confirmRawMaterialMemoryForGrip(expectedColor);
-            moveVertical(Config::VERTICAL_PICK_POSITION,
+            moveVertical(rawVerticalPickPosition(rawActivePickupSite),
                          Config::M7_PICK_VELOCITY,
                          Config::M7_PICK_ACCELERATION);
             if (!waitVerticalArrival())
@@ -1272,10 +1279,11 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
             Serial.print("PICKUP: required color arrived: ");
             Serial.println(colorName(expectedColor));
             confirmRawMaterialMemoryForGrip(expectedColor);
-            if (fabsf(verticalCommandPosition - Config::VERTICAL_PICK_POSITION) > 0.5f)
+            const float pickupDepth = rawVerticalPickPosition(rawActivePickupSite);
+            if (fabsf(verticalCommandPosition - pickupDepth) > 0.5f)
             {
                 Serial.println("TARGET READY: lower to final pickup depth and grip");
-                moveVertical(Config::VERTICAL_PICK_POSITION,
+                moveVertical(pickupDepth,
                              Config::M7_PICK_VELOCITY,
                              Config::M7_PICK_ACCELERATION);
                 if (!waitVerticalArrival())

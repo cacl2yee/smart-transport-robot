@@ -81,7 +81,9 @@ constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_P
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
 constexpr float M7_SCAN_POSITION_TENTH_MM = 0.0f; // 原料识别固定在M7最高位，不再使用中间识别深度
-constexpr float M7_PICK_POSITION_TENTH_MM = 650.0f; // 最终夹取深度
+constexpr float M7_PICK_POSITION_TENTH_MM = 600.0f; // 现在位夹取深度
+constexpr float M7_PICK_PREVIOUS_POSITION_TENTH_MM = 570.0f; // 上一个位夹取深度
+constexpr float M7_PICK_NEXT_POSITION_TENTH_MM = 570.0f; // 下一个位夹取深度
 constexpr float M6_INITIAL_POSITION_TENTH_MM = 30.0f; // 首件识别预伸
 constexpr uint16_t M7_PICK_VELOCITY = 65535;
 constexpr uint16_t M7_PICK_ACCELERATION = 255;
