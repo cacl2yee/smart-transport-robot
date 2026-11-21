@@ -2,12 +2,19 @@
 #define REWIND_RAW_MATERIAL_CHASSIS_ASSIST_CONFIG_H
 
 #include <cstdint>
+#ifdef ROBOT_GRID_CHASSIS
+#include "GridRobot/Config.h"
+#endif
 
 namespace RawMaterialChassisAssistConfig
 {
 // 原料区底盘参数：邻位M6到上限后的视觉补偿，以及预伸长后无颜色搜索。
 constexpr bool ENABLED = true;
+#ifdef ROBOT_GRID_CHASSIS
+constexpr float MAX_APPROACH_MM = GridRobot::RAW_APPROACH_LIMIT_MM;
+#else
 constexpr float MAX_APPROACH_MM = 100.0f; // 相对原停车点累计靠近上限，最大允许100mm
+#endif
 constexpr bool GRIP_AT_ASSIST_LIMIT = true; // 底盘/M6均到上限且识别到目标色时直接下降闭爪
 constexpr float OUTWARD_ERROR_PX = 15.0f; // dy*M6视觉方向符号大于此值才需要底盘靠近
 constexpr float VISION_DISTANCE_GAIN = 3.0f; // (剩余像素偏差*mm/像素)*本增益=本次期望靠近量
@@ -16,8 +23,13 @@ constexpr float MAX_STEP_MM = 50.0f; // 每次根据相机误差变化，非固�
 constexpr uint16_t CONFIRM_FRAMES = 3;
 constexpr uint32_t CONFIRM_MS = 90;
 constexpr uint32_t FRAME_GAP_MS = 150;
+#ifdef ROBOT_GRID_CHASSIS
+constexpr float FIELD_DIRECTION_X = GridRobot::RAW_APPROACH_DIRECTION_X;
+constexpr float FIELD_DIRECTION_Y = GridRobot::RAW_APPROACH_DIRECTION_Y;
+#else
 constexpr float FIELD_DIRECTION_X = 0.0f;
 constexpr float FIELD_DIRECTION_Y = 1.0f; // 原料区靠地图上边框，朝场地+Y
+#endif
 constexpr float SPEED_RPM = 20.0f;
 constexpr float ACCELERATION_TIME_S = 0.8f;
 constexpr uint32_t SETTLE_MS = 100;

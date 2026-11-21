@@ -14,6 +14,10 @@
 #include "GripperController.h"
 #include "TaskPlanner.h"
 #include "RawMaterialMemoryDisplay.h"
+#ifdef ROBOT_GRID_CHASSIS
+#include "GridChassisTest/Config.h"
+#include "GridRobotNavigator.h"
+#endif
 
 using namespace MotionConfig;
 using namespace RouteConfig;
@@ -29,6 +33,14 @@ constexpr uint32_t ARM_POWER_STABILIZE_MS = ArmConfig::POWER_STABILIZE_MS;
 HardwareSerial Serial_TJCHMI(RobotConfig::DISPLAY_RX_PIN,
                              RobotConfig::DISPLAY_TX_PIN);
 Chassis chassis;
+#ifdef ROBOT_GRID_CHASSIS
+GridRobot::Navigator gridNavigator(chassis);
+static_assert(ROUTE_COUNT == GridChassisTest::LEG_COUNT, "The grid and task routes must have the same stops");
+constexpr float activeQrSearchDistanceMm = GridRobot::QR_SEARCH_DISTANCE_MM;
+uint32_t gridImuSampleAt = 0;
+#else
+constexpr float activeQrSearchDistanceMm = QR_CENTER_SEARCH_DISTANCE_MM;
+#endif
 ArmController arm;
 GripperController gripperController;
 StorageController storageController;
@@ -54,7 +66,10 @@ enum MoveState
     ARM_RESET_WAIT,
     ARM_ERROR,
     POINT_WAIT,
-    FINISHED
+    FINISHED,
+#ifdef ROBOT_GRID_CHASSIS
+    GRID_CHASSIS_ERROR,
+#endif
 };
 
 const char *moveStateName(MoveState state)
@@ -79,6 +94,9 @@ const char *moveStateName(MoveState state)
     case ARM_ERROR: return "ARM_ERROR";
     case POINT_WAIT: return "POINT_WAIT";
     case FINISHED: return "FINISHED";
+#ifdef ROBOT_GRID_CHASSIS
+    case GRID_CHASSIS_ERROR: return "GRID_CHASSIS_ERROR";
+#endif
     default: return "UNKNOWN";
     }
 }
@@ -121,7 +139,24 @@ float rotationCommandedTravelRad = 0.0f;
 float straightTravelDirection = 1.0f;
 bool straightTravelPrepared = false;
 float qrCenterSearchOffsetMm = 0.0f;
-float qrCenterSearchTargetOffsetMm = QR_CENTER_SEARCH_DISTANCE_MM;
+float qrCenterSearchTargetOffsetMm = activeQrSearchDistanceMm;
+
+#ifdef ROBOT_GRID_CHASSIS
+bool gridImuFresh()
+{
+    return imuReady && millis() - gridImuSampleAt <= GridChassisTest::Config::IMU_FRAME_TIMEOUT_MS;
+}
+
+void stopGridChassis(const char *reason)
+{
+    AccelStepper *const wheels[] = {&stepper1, &stepper2, &stepper3, &stepper4};
+    for (auto *wheel : wheels) wheel->setCurrentPosition(wheel->currentPosition());
+    CarState = IDLE;
+    Serial.print("GRID STOP "); Serial.println(reason);
+    Serial_TJCHMI.print("t1.txt=\"GRID ERR\"\xff\xff\xff");
+    moveState = GRID_CHASSIS_ERROR;
+}
+#endif
 
 enum HeadingCorrectionPurpose
 {
@@ -204,8 +239,14 @@ void selectStartZone(uint8_t zone)
         MoveSquenceRound2 = MoveSquenceStart2Round2;
     }
 
+#ifdef ROBOT_GRID_CHASSIS
+    const auto start = GridChassisTest::centerOf(GridRobot::parkingCell(zone));
+    Current_X = start.x;
+    Current_Y = start.y;
+#else
     Current_X = MoveSquence[POINT_START].x;
     Current_Y = MoveSquence[POINT_START].y;
+#endif
     CurrentRad = PI / 2; // 两个启停区的车头都朝场地+Y
 
     Serial.print("Selected start zone: ");
@@ -349,6 +390,9 @@ void updateImu()
         measuredRelativeYaw + static_cast<double>(IMU_FIELD_OFFSET_RAD)));
     imuSampleSequence++;
     imuReady = true;
+#ifdef ROBOT_GRID_CHASSIS
+    gridImuSampleAt = millis();
+#endif
 }
 
 void resetHeadingStability()
@@ -480,7 +524,11 @@ void prepareM7ForNextWorkArea(RoutePointId leavingPoint)
     {
         // 只有第一批暂存后经拐点去第二批原料；第二批暂存后是最终返程。
         if (routeIndex + 1 < ROUTE_COUNT &&
+#ifdef ROBOT_GRID_CHASSIS
+            ROUTE[routeIndex + 1].point == POINT_RAW)
+#else
             ROUTE[routeIndex + 1].point == POINT_TEMP_RAW_CORNER)
+#endif
         {
             arm.beginRawAreaTravel();
         }
@@ -502,6 +550,9 @@ void prepareM7ForNextWorkArea(RoutePointId leavingPoint)
 }
 
 void beginWorkAreaTaskAfterArrival(RoutePointId point);
+#ifdef ROBOT_GRID_CHASSIS
+void beginQrDepartureScan();
+#endif
 
 bool prepareWorkAreaHardwareOnArrival(RoutePointId point)
 {
@@ -535,6 +586,9 @@ void finishRoutePointArrival()
             {
                 return;
             }
+#ifdef ROBOT_GRID_CHASSIS
+            beginWorkAreaTaskAfterArrival(ROUTE[routeIndex].point);
+#else
             if (ROUTE[routeIndex].point == POINT_TEMPORARY)
             {
                 // 暂存区到达后保留实际车身方向，不读取陀螺仪校准作业角。
@@ -546,6 +600,7 @@ void finishRoutePointArrival()
                 beginHeadingCorrection(ROUTE[routeIndex].heading,
                                        WORK_AREA_ARRIVAL);
             }
+#endif
         }
         else
         {
@@ -555,6 +610,16 @@ void finishRoutePointArrival()
     }
     else
     {
+#ifdef ROBOT_GRID_CHASSIS
+        if (REQUIRE_QR_RESULT && ROUTE[routeIndex].point == POINT_QR && !taskCodeReady)
+        {
+            beginQrDepartureScan();
+            qrCenterSearchOffsetMm = 0.0f;
+            qrCenterSearchTargetOffsetMm = activeQrSearchDistanceMm;
+            stateTime = millis();
+            moveState = QR_CENTER_SEARCH_COMMAND;
+        }
+#else
         // 二维码区、地图中心和终点都不执行航向校准。
         const bool firstCenterWithoutQr =
             REQUIRE_QR_RESULT && routeIndex == 1 &&
@@ -562,11 +627,12 @@ void finishRoutePointArrival()
         if (firstCenterWithoutQr)
         {
             qrCenterSearchOffsetMm = 0.0f;
-            qrCenterSearchTargetOffsetMm = QR_CENTER_SEARCH_DISTANCE_MM;
+            qrCenterSearchTargetOffsetMm = activeQrSearchDistanceMm;
             Serial.println("QR CENTER SEARCH: no valid code, start +/-200 mm motion");
             Serial_TJCHMI.print("t1.txt=\"QR SEARCH\"\xff\xff\xff");
             moveState = QR_CENTER_SEARCH_COMMAND;
         }
+#endif
         else
         {
             stateTime = millis();
@@ -672,22 +738,33 @@ void beginQrDepartureScan()
     taskCodeReady = false;
     qrScanEnabled = true;
 
+#ifdef ROBOT_GRID_CHASSIS
+    Serial.println("GRID QR scan enabled at QR stop");
+#else
     Serial.println("QR scan enabled while leaving QR zone");
+#endif
     Serial_TJCHMI.print("t1.txt=\"SCAN...\"\xff\xff\xff");
     Serial_TJCHMI.print("t3.txt=\"\"\xff\xff\xff");
 }
 
+#ifndef ROBOT_GRID_CHASSIS
 bool isFirstQrDeparture()
 {
     // ROUTE[0]是首次到达二维码区，ROUTE[1]驶向中心点并在途中扫码。
     return routeIndex == 1 && ROUTE[routeIndex].point == POINT_CENTER;
 }
+#endif
 
 bool isFirstRawArrival()
 {
+#ifdef ROBOT_GRID_CHASSIS
+    return routeIndex == 1 && ROUTE[routeIndex].point == POINT_RAW;
+#else
     return routeIndex == 2 && ROUTE[routeIndex].point == POINT_RAW;
+#endif
 }
 
+#ifndef ROBOT_GRID_CHASSIS
 const CAR_GOAL_POINT &routeTargetAt(size_t targetRouteIndex)
 {
     const RoutePointId point = ROUTE[targetRouteIndex].point;
@@ -697,6 +774,7 @@ const CAR_GOAL_POINT &routeTargetAt(size_t targetRouteIndex)
     return useSecondRoundMap ? MoveSquenceRound2[point]
                              : MoveSquence[point];
 }
+#endif
 
 void beginWorkAreaTaskAfterArrival(RoutePointId point)
 {
@@ -729,14 +807,22 @@ void beginStraightDepartureToNextPoint()
 {
     // 二维码任务码确认后、离开首轮地图中心去原料区时先回M5工作零位。
     // 原料控制对象绑定排在M5完成后，M7保持最高位；扫码路段仍保持原姿态。
-    const bool leavingFirstCenterForRaw =
+    const bool leavingForFirstRaw =
         taskCodeReady && routeIndex + 1 < ROUTE_COUNT &&
+#ifdef ROBOT_GRID_CHASSIS
+        ROUTE[routeIndex].point == POINT_QR &&
+#else
         ROUTE[routeIndex].point == POINT_CENTER &&
+#endif
         ROUTE[routeIndex + 1].point == POINT_RAW;
-    if (leavingFirstCenterForRaw && ENABLE_ARM_INITIALIZATION &&
+    if (leavingForFirstRaw && ENABLE_ARM_INITIALIZATION &&
         armHardwareReady)
     {
+#ifdef ROBOT_GRID_CHASSIS
+        Serial.println("GRID QR DEPARTURE: start M5-only reset");
+#else
         Serial.println("CENTER DEPARTURE: start M5-only reset");
+#endif
         arm.beginBaseResetOnly();
         if (ENABLE_VISION_PICKUP)
         {
@@ -744,6 +830,10 @@ void beginStraightDepartureToNextPoint()
         }
     }
 
+#ifdef ROBOT_GRID_CHASSIS
+    ++routeIndex;
+    moveState = MOVE_COMMAND;
+#else
     const CAR_GOAL_POINT &nextTarget = routeTargetAt(routeIndex + 1);
     const float deltaX = nextTarget.x - Current_X;
     const float deltaY = nextTarget.y - Current_Y;
@@ -773,6 +863,7 @@ void beginStraightDepartureToNextPoint()
         Serial.println("CORNER TURN POLICY: clockwise-only 90-degree turn");
     }
     beginHeadingCorrection(travelHeading, STRAIGHT_TRAVEL_DEPARTURE);
+#endif
 }
 
 void finishHeadingCorrection()
@@ -878,10 +969,20 @@ void RobotApp_Loop()
     }
 
     // 底盘动作只设置目标，必须持续service()输出脉冲。
+#ifdef ROBOT_GRID_CHASSIS
+    updateImu();
+    const bool gridMotionActive =
+        moveState == MOVE_COMMAND || moveState == MOVE_WAIT ||
+        moveState == QR_CENTER_SEARCH_COMMAND || moveState == QR_CENTER_SEARCH_WAIT ||
+        moveState == QR_CENTER_RETURN_WAIT;
+    if (gridMotionActive && !gridImuFresh()) stopGridChassis("IMU_FRAME_TIMEOUT");
+#endif
     chassis.service();
     arm.service();
     updateQrScanner();
+#ifndef ROBOT_GRID_CHASSIS
     updateImu();
+#endif
     updateImuDisplay();
     updateScreenInput();
     updateStartButton();
@@ -927,13 +1028,58 @@ void RobotApp_Loop()
         break;
 
     case START_DELAY:
+#ifdef ROBOT_GRID_CHASSIS
+        if (gridImuFresh() && millis() - stateTime >= START_DELAY_MS)
+        {
+            if (!gridNavigator.prepare(selectedStartZone))
+            {
+                stopGridChassis("NO_SAFE_MISSION_PATH");
+                break;
+            }
+            // 实车起步朝场地 +Y，沿用当前新鲜角度帧作为本次网格航向基准。
+            updateImu();
+            if (!gridImuFresh())
+            {
+                stopGridChassis("IMU_FRAME_TIMEOUT");
+                break;
+            }
+            continuousImuYawRad = 0.0;
+            CurrentRad = PI / 2.0f;
+            CurrentYaw = 0.0f;
+            Serial_TJCHMI.print("t1.txt=\"RUN\"\xff\xff\xff");
+            moveState = MOVE_COMMAND;
+        }
+        else if (millis() - stateTime >= GridChassisTest::Config::IMU_START_TIMEOUT_MS)
+        {
+            stopGridChassis("IMU_START_TIMEOUT");
+        }
+#else
         if (imuReady && millis() - stateTime >= START_DELAY_MS)
         {
             Serial_TJCHMI.print("t1.txt=\"RUN\"\xff\xff\xff");
             moveState = MOVE_COMMAND;
         }
+#endif
         break;
 
+#ifdef ROBOT_GRID_CHASSIS
+    case MOVE_COMMAND:
+        if (gridNavigator.startLeg(routeIndex, Current_X, Current_Y, imuSampleSequence))
+            moveState = MOVE_WAIT;
+        else
+            stopGridChassis("LEG_START_POSITION");
+        break;
+
+    case MOVE_WAIT:
+    {
+        const auto progress = gridNavigator.service(CurrentRad, imuSampleSequence, Current_X, Current_Y);
+        if (progress == GridRobot::Progress::Arrived)
+            finishRoutePointArrival();
+        else if (progress == GridRobot::Progress::Fault)
+            stopGridChassis("LEG_EXECUTION");
+        break;
+    }
+#else
     case MOVE_COMMAND:
     {
         const CAR_GOAL_POINT &target = routeTargetAt(routeIndex);
@@ -1017,16 +1163,24 @@ void RobotApp_Loop()
             }
         }
         break;
+#endif
 
     case QR_CENTER_SEARCH_COMMAND:
     {
         // 若相机恰好在下一段搜索动作下发前完成识别，小车本来就在中心，直接继续路线。
         if (taskCodeReady && fabsf(qrCenterSearchOffsetMm) < 0.01f)
         {
+#ifdef ROBOT_GRID_CHASSIS
+            Serial.println("GRID QR: code ready at work stop");
+#else
             Serial.println("QR CENTER SEARCH: code ready at center");
+#endif
             beginStraightDepartureToNextPoint();
             break;
         }
+#ifdef ROBOT_GRID_CHASSIS
+        if (millis() - stateTime < GridRobot::QR_SCAN_SETTLE_MS) break;
+#endif
 
         const float travelMm =
             qrCenterSearchTargetOffsetMm - qrCenterSearchOffsetMm;
@@ -1060,8 +1214,8 @@ void RobotApp_Loop()
             {
                 qrCenterSearchTargetOffsetMm =
                     qrCenterSearchTargetOffsetMm > 0.0f
-                        ? -QR_CENTER_SEARCH_DISTANCE_MM
-                        : QR_CENTER_SEARCH_DISTANCE_MM;
+                        ? -activeQrSearchDistanceMm
+                        : activeQrSearchDistanceMm;
                 moveState = QR_CENTER_SEARCH_COMMAND;
             }
         }
@@ -1071,10 +1225,14 @@ void RobotApp_Loop()
         if (motorsStopped())
         {
             qrCenterSearchOffsetMm = 0.0f;
+#ifdef ROBOT_GRID_CHASSIS
+            Serial.println("GRID QR: returned to work stop");
+#else
             const CAR_GOAL_POINT &center = routeTargetAt(routeIndex);
             Current_X = center.x;
             Current_Y = center.y;
             Serial.println("QR CENTER SEARCH: returned to map center");
+#endif
             Serial_TJCHMI.print("t1.txt=\"QROK\"\xff\xff\xff");
             beginStraightDepartureToNextPoint();
         }
@@ -1089,6 +1247,12 @@ void RobotApp_Loop()
         }
         break;
 
+#ifdef ROBOT_GRID_CHASSIS
+    case ROTATE_COMMAND:
+    case ROTATE_WAIT:
+        stopGridChassis("UNEXPECTED_LEGACY_ROTATION");
+        break;
+#else
     case ROTATE_COMMAND:
     {
         if (!imuReady)
@@ -1192,6 +1356,7 @@ void RobotApp_Loop()
             rotationStoppedTime = 0;
         }
         break;
+#endif
 
     case RAW_PICKUP:
         // 每次到达原料区抓取当前批次的3个物料。
@@ -1266,6 +1431,9 @@ void RobotApp_Loop()
             {
                 break;
             }
+#ifdef ROBOT_GRID_CHASSIS
+            beginWorkAreaTaskAfterArrival(ROUTE[routeIndex].point);
+#else
             if (ROUTE[routeIndex].point == POINT_TEMPORARY)
             {
                 // 即使等待过异步机械臂复位，暂存区到达后仍跳过航向校准。
@@ -1276,6 +1444,7 @@ void RobotApp_Loop()
                 beginHeadingCorrection(ROUTE[routeIndex].heading,
                                        WORK_AREA_ARRIVAL);
             }
+#endif
         }
         break;
 
@@ -1306,12 +1475,14 @@ void RobotApp_Loop()
     case POINT_WAIT:
         if (millis() - stateTime >= waitTimeAt(ROUTE[routeIndex].point))
         {
+#ifndef ROBOT_GRID_CHASSIS
             // 首次在二维码区停车结束后，离开二维码区时才允许扫码。
             if (REQUIRE_QR_RESULT && routeIndex == 0 &&
                 ROUTE[routeIndex].point == POINT_QR)
             {
                 beginQrDepartureScan();
             }
+#endif
 
             if (routeIndex + 1 >= ROUTE_COUNT)
             {
@@ -1334,6 +1505,9 @@ void RobotApp_Loop()
                     prepareM7ForNextWorkArea(ROUTE[routeIndex].point);
                 }
 
+#ifdef ROBOT_GRID_CHASSIS
+                beginStraightDepartureToNextPoint();
+#else
                 const bool initialQrScanDeparture =
                     routeIndex == 0 && ROUTE[routeIndex].point == POINT_QR;
                 if (initialQrScanDeparture)
@@ -1347,6 +1521,7 @@ void RobotApp_Loop()
                     // 功能区任务结束后立即转向；中心点等中转点也在发车前对准下一直线。
                     beginStraightDepartureToNextPoint();
                 }
+#endif
             }
         }
         break;
@@ -1359,5 +1534,9 @@ void RobotApp_Loop()
             finishPageShown = true;
         }
         break;
+#ifdef ROBOT_GRID_CHASSIS
+    case GRID_CHASSIS_ERROR:
+        break;
+#endif
     }
 }

@@ -1,0 +1,207 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace GridChassisTest
+{
+using Cell = uint16_t;
+constexpr Cell NO_CELL = 0;
+constexpr int FIELD_MM = 2400;
+constexpr int CELL_MM = 60;
+constexpr int SIDE = FIELD_MM / CELL_MM;
+constexpr std::size_t CELL_COUNT = SIDE * SIDE;
+static_assert(FIELD_MM % CELL_MM == 0 && CELL_COUNT < UINT16_MAX, "Invalid grid dimensions");
+
+struct Point { int x, y; };
+struct Box { int minX, minY, maxX, maxY; };
+struct Obstacle { Point center; int radius; };
+
+// 原点在左下，X 向右，Y 向上。行列从 0 开始，格号从 1 开始。
+constexpr Cell cellAt(int column, int row)
+{
+    return column >= 0 && column < SIDE && row >= 0 && row < SIDE
+        ? static_cast<Cell>(row * SIDE + column + 1) : NO_CELL;
+}
+constexpr Cell cellContaining(Point p)
+{
+    return p.x >= 0 && p.y >= 0 && p.x < FIELD_MM && p.y < FIELD_MM
+        ? cellAt(p.x / CELL_MM, p.y / CELL_MM) : NO_CELL;
+}
+constexpr bool validCell(Cell cell) { return cell != NO_CELL && cell <= CELL_COUNT; }
+constexpr int columnOf(Cell cell) { return (cell - 1) % SIDE; }
+constexpr int rowOf(Cell cell) { return (cell - 1) / SIDE; }
+constexpr Point centerOf(Cell cell)
+{
+    return {columnOf(cell) * CELL_MM + CELL_MM / 2, rowOf(cell) * CELL_MM + CELL_MM / 2};
+}
+
+// 独立的障碍放置层。O01 从左下角起，先向右，再向上逐行编号。
+using ObstacleId = uint8_t;
+constexpr int OBSTACLE_GRID_SIDE = 5;
+constexpr int OBSTACLE_SLOT_COUNT = OBSTACLE_GRID_SIDE * OBSTACLE_GRID_SIDE;
+constexpr int OBSTACLE_SLOT_MM = FIELD_MM / OBSTACLE_GRID_SIDE;
+constexpr int OBSTACLE_DIAMETER_MM = OBSTACLE_SLOT_MM / 2;
+constexpr int OBSTACLE_RADIUS_MM = OBSTACLE_DIAMETER_MM / 2;
+static_assert(FIELD_MM % OBSTACLE_GRID_SIDE == 0 && OBSTACLE_SLOT_MM % CELL_MM == 0 &&
+              OBSTACLE_SLOT_MM % 4 == 0, "Obstacle grid must align with the fine grid and use an integral radius");
+
+constexpr bool validObstacleId(ObstacleId id) { return id > 0 && id <= OBSTACLE_SLOT_COUNT; }
+constexpr Point obstacleCenter(ObstacleId id)
+{
+    if (!validObstacleId(id)) return {-1, -1};
+    const int index = id - 1;
+    return {(index % OBSTACLE_GRID_SIDE) * OBSTACLE_SLOT_MM + OBSTACLE_SLOT_MM / 2,
+            (index / OBSTACLE_GRID_SIDE) * OBSTACLE_SLOT_MM + OBSTACLE_SLOT_MM / 2};
+}
+constexpr Cell obstacleCenterCell(ObstacleId id) { return cellContaining(obstacleCenter(id)); }
+
+// 仅列出的编号放置实障碍。例如 14 表示 O14。可调整数组长度来增减数量。
+constexpr std::array<ObstacleId, 2> DEMO_OBSTACLE_IDS{13, 18};
+
+template<std::size_t Count>
+constexpr bool validObstacleIds(const std::array<ObstacleId, Count> &ids)
+{
+    for (std::size_t i = 0; i < ids.size(); ++i)
+    {
+        if (!validObstacleId(ids[i])) return false;
+        for (std::size_t j = 0; j < i; ++j)
+            if (ids[i] == ids[j]) return false;
+    }
+    return true;
+}
+static_assert(validObstacleIds(DEMO_OBSTACLE_IDS), "Choose distinct obstacle IDs from O01 through O25");
+
+template<std::size_t Count>
+constexpr auto makeObstacles(const std::array<ObstacleId, Count> &ids)
+{
+    std::array<Obstacle, Count> obstacles{};
+    for (std::size_t i = 0; i < obstacles.size(); ++i)
+        obstacles[i] = {obstacleCenter(ids[i]), OBSTACLE_RADIUS_MM};
+    return obstacles;
+}
+constexpr auto DEMO_OBSTACLES = makeObstacles(DEMO_OBSTACLE_IDS);
+
+// 赛题图 1 名义位置。原料盘以 X=1200 为中心，按最大 85mm 场内侵入量取包围盒。
+constexpr Box NO_DRIVE_AREAS[] = {
+    {550, 550, 1000, 1000}, {1400, 550, 1850, 1000},
+    {550, 1400, 1000, 1850}, {1400, 1400, 1850, 1850},
+    {910, 0, 1490, 150},    // 粗加工区
+    {0, 910, 150, 1490},    // 暂存区
+    {1050, 2315, 1350, 2400}, // 原料盘场内部分
+};
+constexpr Box PARKING_ZONES[] = {{2100, 2100, 2400, 2400}, {2100, 0, 2400, 300}};
+
+// 按 300×300mm 车体轮廓建模。转向使用外接圆。
+constexpr int BODY_HALF_MM = 150;
+constexpr int CLEARANCE_MM = 10;
+constexpr int TURN_RADIUS_MM = 223; // ceil(sqrt(150^2+150^2)) + CLEARANCE_MM
+static_assert(TURN_RADIUS_MM > CLEARANCE_MM &&
+              (TURN_RADIUS_MM - CLEARANCE_MM) * (TURN_RADIUS_MM - CLEARANCE_MM) >=
+                  2 * BODY_HALF_MM * BODY_HALF_MM, "Turn envelope must cover the vehicle corners");
+
+enum class Facing : uint8_t { East, North, West, South };
+constexpr int yawDeg(Facing facing)
+{ return facing == Facing::South ? -90 : static_cast<int>(facing) * 90; }
+constexpr Point directionOf(Facing facing)
+{
+    constexpr Point directions[] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+    return directions[static_cast<int>(facing)];
+}
+
+constexpr Cell START_1 = cellContaining({2250, 2250});
+constexpr Cell START_2 = cellContaining({2250, 150});
+constexpr Facing START_FACING = Facing::North;
+// 仅出发与最终入位横移。切到有转向净空的内侧列后才执行规划路径。
+constexpr int PARKING_SIDE_SHIFT_MM = 120;
+static_assert(PARKING_SIDE_SHIFT_MM > 0 && PARKING_SIDE_SHIFT_MM % CELL_MM == 0,
+              "Parking shift must end on the planning lattice");
+constexpr Cell parkingHandoff(Cell parking)
+{
+    const Point p = centerOf(parking);
+    return cellContaining({p.x - PARKING_SIDE_SHIFT_MM, p.y});
+}
+
+struct Stop { const char *name; Cell cell; Facing facing; };
+// 车体中心停在灰色车道上的工作位置。朝向沿用本项目各区的工作方向。
+constexpr Stop QR_STOP{"QR", cellContaining({2130, 1230}), Facing::North};
+constexpr Stop RAW_STOP{"RAW", cellContaining({1230, 2070}), Facing::West};
+constexpr Stop COARSE_STOP{"COARSE", cellContaining({1230, 390}), Facing::East};
+constexpr Stop TEMPORARY_STOP{"TEMPORARY", cellContaining({390, 1170}), Facing::South};
+
+// 出发后只停一次二维码区，两轮共用同一组工作格，第二轮暂存结束后才回起点。
+constexpr Stop WORK_STOPS[] = {
+    QR_STOP,
+    RAW_STOP, COARSE_STOP, TEMPORARY_STOP,
+    RAW_STOP, COARSE_STOP, TEMPORARY_STOP,
+};
+constexpr std::size_t WORK_STOP_COUNT = sizeof(WORK_STOPS) / sizeof(WORK_STOPS[0]);
+constexpr std::size_t LEG_COUNT = WORK_STOP_COUNT + 1;
+
+constexpr Box expanded(Box box, int mm)
+{
+    return {box.minX - mm, box.minY - mm, box.maxX + mm, box.maxY + mm};
+}
+constexpr bool overlaps(Box a, Box b)
+{
+    return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+}
+constexpr int square(int n) { return n * n; }
+constexpr int pointBoxDistanceSquared(Point p, Box box)
+{
+    const int dx = p.x < box.minX ? box.minX - p.x : (p.x > box.maxX ? p.x - box.maxX : 0);
+    const int dy = p.y < box.minY ? box.minY - p.y : (p.y > box.maxY ? p.y - box.maxY : 0);
+    return square(dx) + square(dy);
+}
+
+struct Map
+{
+    const Obstacle *obstacles = nullptr;
+    std::size_t obstacleCount = 0;
+
+    constexpr bool translationClear(Cell from, Cell to) const
+    {
+        if (!validCell(from) || !validCell(to)) return false;
+        return translationClearBetween(centerOf(from), centerOf(to));
+    }
+
+    constexpr bool translationClearBetween(Point a, Point b) const
+    {
+        if (a.x != b.x && a.y != b.y) return false;
+        const Box sweep = expanded({a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y,
+                                    a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y}, BODY_HALF_MM);
+        // 启停区紧邻场地边界，允许理论车体轮廓贴边。禁行区和障碍另留 CLEARANCE_MM。
+        if (sweep.minX < 0 || sweep.minY < 0 || sweep.maxX > FIELD_MM || sweep.maxY > FIELD_MM)
+            return false;
+        for (const Box &area : NO_DRIVE_AREAS)
+            if (overlaps(sweep, expanded(area, CLEARANCE_MM))) return false;
+        for (std::size_t i = 0; i < obstacleCount; ++i)
+        {
+            const auto &obstacle = obstacles[i];
+            if (pointBoxDistanceSquared(obstacle.center, sweep) < square(obstacle.radius + CLEARANCE_MM))
+                return false;
+        }
+        return true;
+    }
+
+    constexpr bool turnClear(Cell cell) const
+    {
+        if (!validCell(cell)) return false;
+        const Point p = centerOf(cell);
+        if (p.x < TURN_RADIUS_MM || p.y < TURN_RADIUS_MM ||
+            p.x > FIELD_MM - TURN_RADIUS_MM || p.y > FIELD_MM - TURN_RADIUS_MM) return false;
+        for (const Box &area : NO_DRIVE_AREAS)
+            if (pointBoxDistanceSquared(p, area) < square(TURN_RADIUS_MM)) return false;
+        for (std::size_t i = 0; i < obstacleCount; ++i)
+        {
+            const auto &obstacle = obstacles[i];
+            if (square(p.x - obstacle.center.x) + square(p.y - obstacle.center.y) <
+                square(TURN_RADIUS_MM + obstacle.radius)) return false;
+        }
+        return true;
+    }
+};
+
+constexpr Map DEMO_MAP{DEMO_OBSTACLES.data(), DEMO_OBSTACLES.size()};
+}

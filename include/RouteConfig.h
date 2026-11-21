@@ -36,6 +36,17 @@ struct RouteNode
     float heading;
 };
 
+#ifdef ROBOT_GRID_CHASSIS
+constexpr RouteNode ROUTE[] = {
+    {POINT_QR, TRANSIT_HEADING_RAD},
+    {POINT_RAW, RAW_WORK_HEADING_RAD},
+    {POINT_COARSE, COARSE_WORK_HEADING_RAD},
+    {POINT_TEMPORARY, TEMP_WORK_HEADING_RAD},
+    {POINT_RAW, RAW_WORK_HEADING_RAD},
+    {POINT_COARSE, COARSE_WORK_HEADING_RAD},
+    {POINT_TEMPORARY, TEMP_WORK_HEADING_RAD},
+    {POINT_FINISH, TRANSIT_HEADING_RAD}};
+#else
 constexpr RouteNode ROUTE[] = {
     // 去程：二维码区离开后仍经过中心点，行驶中完成扫码，再进入首轮原料区。
     {POINT_QR, TRANSIT_HEADING_RAD},
@@ -60,6 +71,7 @@ constexpr RouteNode ROUTE[] = {
     {POINT_CENTER, TRANSIT_HEADING_RAD},
     {POINT_RETURN_QR, TRANSIT_HEADING_RAD},
     {POINT_FINISH, TRANSIT_HEADING_RAD}};
+#endif
 
 constexpr size_t ROUTE_COUNT = sizeof(ROUTE) / sizeof(ROUTE[0]);
 
