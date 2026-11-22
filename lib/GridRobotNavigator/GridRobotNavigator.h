@@ -21,7 +21,7 @@ public:
 private:
     enum class Phase { Dispatch, DepartureShift, Drive, Turn, StopHeading, ParkingShift };
 
-    void recordPosition(GridChassisTest::Cell cell, float &x, float &y);
+    void recordPosition(GridChassisTest::Point point, float &x, float &y);
     void shiftAtParking(bool departing);
     void beginHeading(GridChassisTest::Facing facing, uint32_t sequence, Phase phase);
     Progress serviceHeading(float yaw, uint32_t sequence);

@@ -1,4 +1,7 @@
 #include "MoveByPosition.h"
+#ifdef ROBOT_GRID_CHASSIS
+#include "GridChassisTest/WheelMotion.h"
+#endif
 // 电机对象实例化
 float CurrentRad = 0;
 float CurrentYaw = 0;
@@ -105,7 +108,11 @@ void Motor_ReenableOutputs()
     // 个别驱动器没有正确进入使能状态的问题。
     pinMode(enPin, OUTPUT);
     digitalWrite(enPin, HIGH);
+#ifdef ROBOT_GRID_CHASSIS
+    delay(GridChassisTest::Config::DRIVER_RESET_MS);
+#else
     delay(5);
+#endif
 
     stepper1.enableOutputs();
     stepper2.enableOutputs();
@@ -121,10 +128,15 @@ void Motor_Init() // 用于电机的复位操作
     Motor_ReenableOutputs();
 
     // 给驱动器留出更可靠的STEP高电平时间，避免某一路漏识别窄脉冲。
-    stepper1.setMinPulseWidth(3);
-    stepper2.setMinPulseWidth(3);
-    stepper3.setMinPulseWidth(3);
-    stepper4.setMinPulseWidth(3);
+#ifdef ROBOT_GRID_CHASSIS
+    constexpr auto minPulseWidth = GridChassisTest::Config::MIN_PULSE_WIDTH_US;
+#else
+    constexpr auto minPulseWidth = 3;
+#endif
+    stepper1.setMinPulseWidth(minPulseWidth);
+    stepper2.setMinPulseWidth(minPulseWidth);
+    stepper3.setMinPulseWidth(minPulseWidth);
+    stepper4.setMinPulseWidth(minPulseWidth);
 
     stepper1.setCurrentPosition(0); // 复位步进电机初始位置
     stepper2.setCurrentPosition(0);
@@ -162,8 +174,9 @@ void Motor_Setup(float Rpm, float Accel_Time) // Rpm为转速 转/min，最大�
 /// @param Accel_Time
 void MoveCar(float X_Distance, float Y_Distance, float Rpm, float Accel_Time)
 {
+#ifndef ROBOT_GRID_CHASSIS
     Motor_Setup(Rpm, Accel_Time);
-
+#endif
     // 车体坐标：+X前进，-X后退，+Y左移，-Y右移，单位mm。
     // 与实测正方形程序一致：
     // 前进 (+X, 0): M1-, M2+, M3-, M4+
@@ -173,6 +186,18 @@ void MoveCar(float X_Distance, float Y_Distance, float Rpm, float Accel_Time)
     const long xPulses = lroundf(X_Distance * PulseNum_mm);
     const long yPulses = lroundf(Y_Distance * PulseNum_mm);
 
+#ifdef ROBOT_GRID_CHASSIS
+    if (xPulses != 0 && yPulses != 0)
+    {
+        const long steps[] = {motor1_CW * (xPulses - yPulses), motor2_CW * (xPulses + yPulses),
+                              motor3_CW * (xPulses + yPulses), motor4_CW * (xPulses - yPulses)};
+        AccelStepper *const wheels[] = {&stepper1, &stepper2, &stepper3, &stepper4};
+        GridChassisTest::commandWheelMoves(wheels, steps, Pulse_Num * Rpm / 60.0f, Accel_Time);
+        CarState = Moving;
+        return;
+    }
+    Motor_Setup(Rpm, Accel_Time);
+#endif
     stepper1.move(motor1_CW * (xPulses - yPulses));
     stepper2.move(motor2_CW * (xPulses + yPulses));
     stepper3.move(motor3_CW * (xPulses + yPulses));

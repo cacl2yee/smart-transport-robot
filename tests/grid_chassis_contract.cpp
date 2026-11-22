@@ -38,6 +38,17 @@ static_assert(positionOf(START_1).x - positionOf(parkingHandoff(START_1)).x == 1
               positionOf(START_2).x - positionOf(parkingHandoff(START_2)).x == 120,
               "Changing the grid resolution must preserve both 120mm parking shifts");
 
+constexpr bool lateralTrimUsesBoundedTravel()
+{
+    const Point start{1168, 1230}, goal{1230, 1245};
+    const Obstacle obstacle{{1200, 1235}, 24};
+    const Map blocked{&obstacle, 1};
+    return travelAllowed({62, 15}) && travelAllowed({-62, -15}) &&
+           !travelAllowed({59, 15}) && !travelAllowed({500, 33}) && !travelAllowed({0, 15}) &&
+           Map{}.sweptTranslationClear(start, goal) && !blocked.sweptTranslationClear(start, goal);
+}
+static_assert(lateralTrimUsesBoundedTravel(), "Lateral corrections must respect distance and clearance limits");
+
 constexpr Mission demonstration(Cell start)
 {
     Mission mission;
@@ -53,26 +64,27 @@ constexpr bool safeMission(const Mission &mission, Cell start, const Map &map = 
     for (std::size_t leg = 0; leg < LEG_COUNT; ++leg)
     {
         const Path &path = mission.legs[leg];
-        const RouteNode goal = leg < WORK_STOP_COUNT ? nodeAt(WORK_STOPS[leg].cell, WORK_STOPS[leg].facing) : origin;
+        const RouteNode goal = leg < WORK_STOP_COUNT
+            ? nodeAtPosition(WORK_STOPS[leg].position, WORK_STOPS[leg].facing) : origin;
         if (path.count < 2 || path.nodes[0] != at || path.nodes[path.count - 1] != goal) return false;
-        if (leg < WORK_STOP_COUNT && !map.turnClear(cellOf(goal))) return false;
+        if (leg < WORK_STOP_COUNT && !map.turnClearAt(routePositionOf(goal))) return false;
         for (std::size_t i = 1; i < path.count; ++i)
         {
             const RouteNode from = path.nodes[i - 1], to = path.nodes[i];
-            const Cell a = cellOf(from), b = cellOf(to);
-            if (a == b)
+            const Point a = routePositionOf(from), b = routePositionOf(to);
+            if (routeLocationOf(from) == routeLocationOf(to))
             {
                 const int turn = (int(facingOf(to)) - int(facingOf(from)) + 4) % 4;
-                if ((turn != 1 && turn != 3) || !map.turnClear(a)) return false;
+                if ((turn != 1 && turn != 3) || !map.turnClearAt(a)) return false;
             }
             else
             {
-                const int forward = forwardDistance(from, to);
-                if (forward == 0 || !map.translationClear(a, b)) return false;
-                if (i + 1 < path.count)
+                const auto travel = travelBetween(from, to);
+                if (!travelAllowed(travel) || !map.sweptTranslationClear(a, b)) return false;
+                if (i + 1 < path.count && travel.leftMm == 0)
                 {
                     const int next = forwardDistance(to, path.nodes[i + 1]);
-                    if (next != 0 && (forward > 0) == (next > 0)) return false;
+                    if (next != 0 && (travel.forwardMm > 0) == (next > 0)) return false;
                 }
             }
         }
@@ -84,7 +96,7 @@ constexpr bool safeMission(const Mission &mission, Cell start, const Map &map = 
 constexpr Mission START_1_DEMO = demonstration(START_1);
 constexpr Mission START_2_DEMO = demonstration(START_2);
 static_assert(safeMission(START_1_DEMO, START_1) && safeMission(START_2_DEMO, START_2),
-              "Both missions must use only clear longitudinal travel and in-place turns between the parking shifts");
+              "Both missions must use clear travel within lateral limits and in-place turns between parking shifts");
 
 constexpr bool completesBothRounds(const Mission &mission, Cell start)
 {
@@ -162,7 +174,7 @@ constexpr bool gridRobotMission(uint8_t zone)
     const auto obstacles = obstaclesFromMask(input.mask());
     const auto map = obstacles.map();
     const Cell start = startCellForZone(zone);
-    return obstacles.count == 2 && !map.translationClear(RAW_STOP.cell, COARSE_STOP.cell) &&
+    return obstacles.count == 2 && !map.translationClearBetween(RAW_STOP.position, COARSE_STOP.position) &&
            GridRobot::planMission(map, start, mission) && safeMission(mission, start, map) &&
            completesBothRounds(mission, start);
 }
@@ -194,39 +206,42 @@ constexpr bool obstacleReplacementRecoversBlockedRoute()
         GridRobot::planMission(blocked.map(), START_1, mission)) return false;
     if (feedScreen(input, "\rOBS:0\r\n") != ScreenInput::Event::Obstacles) return false;
     const auto clear = obstaclesFromMask(input.mask());
-    return clear.count == 0 && clear.map().translationClear(RAW_STOP.cell, COARSE_STOP.cell) &&
+    return clear.count == 0 && clear.map().translationClearBetween(RAW_STOP.position, COARSE_STOP.position) &&
            GridRobot::planMission(clear.map(), START_1, mission) && safeMission(mission, START_1, clear.map());
 }
 static_assert(obstacleReplacementRecoversBlockedRoute(), "A new obstacle table must replace a blocked map before planning");
 
 constexpr bool gridRobotLocalMovementClearance()
 {
-    const Point raw = positionOf(RAW_STOP.cell);
+    const Point raw = RAW_STOP.position;
     const auto blockedQr = makeObstacles(std::array<ObstacleId, 1>{15});
+    const Obstacle blockedRaw{{raw.x, raw.y + GridRobot::RAW_APPROACH_LIMIT_MM + BODY_HALF_MM}, 1};
     return GridRobot::workMovementsClear(DEMO_MAP) &&
            !GridRobot::workMovementsClear({blockedQr.data(), blockedQr.size()}) &&
-           !DEMO_MAP.translationClearBetween(raw, {raw.x, raw.y + 100}) &&
+           !GridRobot::workMovementsClear({&blockedRaw, 1}) &&
+           !DEMO_MAP.translationClearBetween(raw, {raw.x, FIELD_MM - BODY_HALF_MM + 1}) &&
            !DEMO_MAP.translationClearBetween({1200, 1200}, {1200, 1200});
 }
 static_assert(gridRobotLocalMovementClearance(), "Scanning and raw approach must fit the grid work sites");
 
 constexpr bool obstacleForcesDetour()
 {
-    const Cell raw = RAW_STOP.cell, coarse = COARSE_STOP.cell;
+    const Point raw = RAW_STOP.position, coarse = COARSE_STOP.position;
     Path direct;
-    const auto from = nodeAt(raw, RAW_STOP.facing), target = nodeAt(coarse, COARSE_STOP.facing);
+    const auto from = nodeAtPosition(raw, RAW_STOP.facing), target = nodeAtPosition(coarse, COARSE_STOP.facing);
     if (!plan(Map{}, from, target, direct)) return false;
     const auto travelMm = [](const Path &p) constexpr {
         int distance = 0;
         for (std::size_t i = 1; i < p.count; ++i)
         {
-            const int forward = forwardDistance(p.nodes[i - 1], p.nodes[i]);
+            const int forward = travelBetween(p.nodes[i - 1], p.nodes[i]).forwardMm;
             distance += forward < 0 ? -forward : forward;
         }
         return distance;
     };
-    return Map{}.translationClear(raw, coarse) && !DEMO_MAP.translationClear(raw, coarse) &&
-        travelMm(direct) == 1680 && travelMm(START_1_DEMO.legs[2]) > travelMm(direct);
+    return Map{}.translationClearBetween(raw, coarse) && !DEMO_MAP.translationClearBetween(raw, coarse) &&
+        travelMm(direct) == raw.y - coarse.y &&
+        travelMm(START_1_DEMO.legs[2]) > travelMm(direct);
 }
 static_assert(obstacleForcesDetour(), "Raw to coarse must route around the obstacle rather than cross it");
 

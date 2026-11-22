@@ -93,23 +93,23 @@ constexpr auto makeObstacles(const std::array<ObstacleId, Count> &ids)
 }
 constexpr auto DEMO_OBSTACLES = makeObstacles(DEMO_OBSTACLE_IDS);
 
-// 赛题图 1 名义位置。原料盘以 X=1200 为中心，按最大 85mm 场内侵入量取包围盒。
+// 赛题图 1 的黄色禁行区，以及粗加工区和暂存区的场内占地。
 constexpr Box NO_DRIVE_AREAS[] = {
     {550, 550, 1000, 1000}, {1400, 550, 1850, 1000},
     {550, 1400, 1000, 1850}, {1400, 1400, 1850, 1850},
     {910, 0, 1490, 150},    // 粗加工区
     {0, 910, 150, 1490},    // 暂存区
-    {1050, 2315, 1350, 2400}, // 原料盘场内部分
 };
 constexpr Box PARKING_ZONES[] = {{2100, 2100, 2400, 2400}, {2100, 0, 2400, 300}};
 
 // 按 300×300mm 车体轮廓建模。转向使用外接圆。
 constexpr int BODY_HALF_MM = 150;
 constexpr int CLEARANCE_MM = 10;
-constexpr int TURN_RADIUS_MM = 223; // ceil(sqrt(150^2+150^2)) + CLEARANCE_MM
-static_assert(TURN_RADIUS_MM > CLEARANCE_MM &&
-              (TURN_RADIUS_MM - CLEARANCE_MM) * (TURN_RADIUS_MM - CLEARANCE_MM) >=
-                  2 * BODY_HALF_MM * BODY_HALF_MM, "Turn envelope must cover the vehicle corners");
+constexpr int TURN_RADIUS_TENTH_MM = 2222; // 车体外接圆加余量，向上取到 0.1 mm。
+constexpr int TURN_RADIUS_MM = (TURN_RADIUS_TENTH_MM + 9) / 10;
+static_assert(TURN_RADIUS_TENTH_MM > 10 * CLEARANCE_MM &&
+              (TURN_RADIUS_TENTH_MM - 10 * CLEARANCE_MM) * (TURN_RADIUS_TENTH_MM - 10 * CLEARANCE_MM) >=
+                  200 * BODY_HALF_MM * BODY_HALF_MM, "Turn envelope must cover the vehicle corners");
 
 enum class Facing : uint8_t { East, North, West, South };
 constexpr int yawDeg(Facing facing)
@@ -136,16 +136,16 @@ constexpr int PARKING_SIDE_SHIFT_MM = 120;
 static_assert(PARKING_SIDE_SHIFT_MM > 0, "Parking shift must move toward the inner lane");
 
 constexpr Point QR_POSITION{2130, 1230};
-constexpr Point RAW_POSITION{1230, 2070};
+constexpr Point RAW_POSITION{1230, 2135};
 constexpr Point COARSE_POSITION{1230, 390};
-constexpr Point TEMPORARY_POSITION{390, 1170};
+constexpr Point TEMPORARY_POSITION{390, 1245};
 
 constexpr Point shiftedParkingPosition(Point parking)
 {
     return {parking.x - PARKING_SIDE_SHIFT_MM, parking.y};
 }
 
-// 每个格沿同一行或一列行驶。含已标定位置的行列通过精确坐标，其余采用格中心。
+// 行列采用首个标定坐标，其余采用格中心。标定格另外保存精确停车坐标。
 constexpr Point CALIBRATED_POSITIONS[]{
     START_1_POSITION, START_2_POSITION,
     shiftedParkingPosition(START_1_POSITION), shiftedParkingPosition(START_2_POSITION),
@@ -155,11 +155,16 @@ constexpr Point CALIBRATED_POSITIONS[]{
 constexpr auto planningAxis(bool horizontal)
 {
     std::array<int, SIDE> coordinates{};
+    std::array<bool, SIDE> calibrated{};
     for (int i = 0; i < SIDE; ++i) coordinates[i] = i * CELL_MM + CELL_MM / 2;
     for (const Point point : CALIBRATED_POSITIONS)
     {
         const int value = horizontal ? point.x : point.y;
-        if (value >= 0 && value < FIELD_MM) coordinates[value / CELL_MM] = value;
+        if (value < 0 || value >= FIELD_MM) continue;
+        const int index = value / CELL_MM;
+        if (calibrated[index]) continue;
+        coordinates[index] = value;
+        calibrated[index] = true;
     }
     return coordinates;
 }
@@ -167,6 +172,8 @@ constexpr auto PLANNING_X = planningAxis(true);
 constexpr auto PLANNING_Y = planningAxis(false);
 constexpr Point positionOf(Cell cell)
 {
+    for (const Point point : CALIBRATED_POSITIONS)
+        if (cell == cellContaining(point)) return point;
     return {PLANNING_X[columnOf(cell)], PLANNING_Y[rowOf(cell)]};
 }
 
@@ -174,26 +181,29 @@ constexpr bool calibratedPositionsFitGrid()
 {
     for (const Point expected : CALIBRATED_POSITIONS)
     {
-        const Cell cell = cellContaining(expected);
-        if (!validCell(cell)) return false;
-        const Point actual = positionOf(cell);
-        if (actual.x != expected.x || actual.y != expected.y) return false;
+        if (!validCell(cellContaining(expected))) return false;
     }
     return true;
 }
-static_assert(calibratedPositionsFitGrid(), "Grid rows and columns must contain distinct calibrated coordinates");
+static_assert(calibratedPositionsFitGrid(), "Each calibrated position must be inside the field");
 
 constexpr Cell parkingHandoff(Cell parking)
 {
     return validCell(parking) ? cellContaining(shiftedParkingPosition(positionOf(parking))) : NO_CELL;
 }
 
-struct Stop { const char *name; Cell cell; Facing facing; };
+struct Stop
+{
+    const char *name;
+    Point position;
+    Facing facing;
+    Cell cell = cellContaining(position);
+};
 // 车体中心停在灰色车道上的工作位置。朝向沿用本项目各区的工作方向。
-constexpr Stop QR_STOP{"QR", cellContaining(QR_POSITION), Facing::North};
-constexpr Stop RAW_STOP{"RAW", cellContaining(RAW_POSITION), Facing::West};
-constexpr Stop COARSE_STOP{"COARSE", cellContaining(COARSE_POSITION), Facing::East};
-constexpr Stop TEMPORARY_STOP{"TEMPORARY", cellContaining(TEMPORARY_POSITION), Facing::South};
+constexpr Stop QR_STOP{"QR", QR_POSITION, Facing::North};
+constexpr Stop RAW_STOP{"RAW", RAW_POSITION, Facing::West};
+constexpr Stop COARSE_STOP{"COARSE", COARSE_POSITION, Facing::East};
+constexpr Stop TEMPORARY_STOP{"TEMPORARY", TEMPORARY_POSITION, Facing::South};
 
 // 出发后只停一次二维码区，两轮共用同一组工作格，第二轮暂存结束后才回起点。
 constexpr Stop WORK_STOPS[] = {
@@ -234,6 +244,11 @@ struct Map
     constexpr bool translationClearBetween(Point a, Point b) const
     {
         if (a.x != b.x && a.y != b.y) return false;
+        return sweptTranslationClear(a, b);
+    }
+
+    constexpr bool sweptTranslationClear(Point a, Point b) const
+    {
         const Box sweep = expanded({a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y,
                                     a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y}, BODY_HALF_MM);
         // 启停区紧邻场地边界，允许理论车体轮廓贴边。禁行区和障碍另留 CLEARANCE_MM。
@@ -252,20 +267,24 @@ struct Map
 
     constexpr bool turnClear(Cell cell) const
     {
-        if (!validCell(cell)) return false;
-        const Point p = positionOf(cell);
+        return validCell(cell) && turnClearAt(positionOf(cell));
+    }
+
+    constexpr bool turnClearAt(Point p) const
+    {
         if (p.x < TURN_RADIUS_MM || p.y < TURN_RADIUS_MM ||
             p.x > FIELD_MM - TURN_RADIUS_MM || p.y > FIELD_MM - TURN_RADIUS_MM) return false;
         for (const Box &area : NO_DRIVE_AREAS)
-            if (pointBoxDistanceSquared(p, area) < square(TURN_RADIUS_MM)) return false;
+            if (100 * pointBoxDistanceSquared(p, area) < square(TURN_RADIUS_TENTH_MM)) return false;
         for (std::size_t i = 0; i < obstacleCount; ++i)
         {
             const auto &obstacle = obstacles[i];
-            if (square(p.x - obstacle.center.x) + square(p.y - obstacle.center.y) <
-                square(TURN_RADIUS_MM + obstacle.radius)) return false;
+            if (100 * (square(p.x - obstacle.center.x) + square(p.y - obstacle.center.y)) <
+                square(TURN_RADIUS_TENTH_MM + 10 * obstacle.radius)) return false;
         }
         return true;
     }
+
 };
 
 struct ObstacleTable

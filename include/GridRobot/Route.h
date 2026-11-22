@@ -8,11 +8,11 @@ namespace GridRobot
 constexpr bool workMovementsClear(const GridChassisTest::Map &map)
 {
     using namespace GridChassisTest;
-    const Point qr = positionOf(QR_STOP.cell);
+    const Point qr = QR_STOP.position;
     const Point direction = directionOf(QR_STOP.facing);
     const int qrDx = direction.x * QR_SEARCH_DISTANCE_MM;
     const int qrDy = direction.y * QR_SEARCH_DISTANCE_MM;
-    const Point raw = positionOf(RAW_STOP.cell);
+    const Point raw = RAW_STOP.position;
     return map.translationClearBetween({qr.x - qrDx, qr.y - qrDy}, {qr.x + qrDx, qr.y + qrDy}) &&
            map.translationClearBetween(raw, {raw.x + RAW_APPROACH_DIRECTION_X * RAW_APPROACH_LIMIT_MM,
                                              raw.y + RAW_APPROACH_DIRECTION_Y * RAW_APPROACH_LIMIT_MM});

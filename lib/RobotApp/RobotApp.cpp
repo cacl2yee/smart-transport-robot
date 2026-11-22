@@ -30,8 +30,10 @@ using VisionConfig::REQUIRE_QR_RESULT;
 
 constexpr uint8_t START_BTN = RobotConfig::START_BUTTON_PIN;
 #ifdef ROBOT_GRID_CHASSIS
+namespace ChassisHeadingConfig = GridChassisTest::Config;
 constexpr float ACCEL_TIME_S = GridChassisTest::Config::ACCELERATION_TIME_S;
 #else
+namespace ChassisHeadingConfig = MotionConfig;
 constexpr float ACCEL_TIME_S = MotionConfig::ACCELERATION_TIME_S;
 #endif
 constexpr uint32_t ARM_POWER_STABILIZE_MS = ArmConfig::POWER_STABILIZE_MS;
@@ -463,7 +465,7 @@ void updateImu()
 
     // 陀螺仪相对角以启动朝向为0度，直接提供给串口屏显示。
     // 底盘内部航向再加场地偏置：相对0度对应场地+Y方向（PI/2）。
-    const double measuredRelativeYaw = continuousImuYawRad * IMU_ANGLE_SCALE;
+    const double measuredRelativeYaw = continuousImuYawRad * ChassisHeadingConfig::IMU_ANGLE_SCALE;
     CurrentYaw = static_cast<float>(shortestAngleDouble(measuredRelativeYaw) *
                                     180.0 / M_PI);
     CurrentRad = static_cast<float>(shortestAngleDouble(
@@ -1030,8 +1032,9 @@ void RobotApp_Setup()
     {
         Serial.println("POWER-ON WARNING: storage tray reset failed; retry during arm init");
     }
-    Rot_PID.PID_Init(HEADING_PID_KP, HEADING_PID_KI, HEADING_PID_KD,
-                     HEADING_PID_MAX_I, HEADING_PID_MAX_OUT);
+    Rot_PID.PID_Init(ChassisHeadingConfig::HEADING_PID_KP, ChassisHeadingConfig::HEADING_PID_KI,
+                     ChassisHeadingConfig::HEADING_PID_KD, ChassisHeadingConfig::HEADING_PID_MAX_I,
+                     ChassisHeadingConfig::HEADING_PID_MAX_OUT);
     Current_X = MoveSquence[POINT_START].x;
     Current_Y = MoveSquence[POINT_START].y;
     CurrentRad = PI / 2; // 启停区1/2均初始面向场地+Y

@@ -14,4 +14,9 @@ constexpr float scaleFor(Facing facing)
 {
     return directionOf(facing).x != 0 ? POSITION_SCALE_X : POSITION_SCALE_Y;
 }
+
+constexpr float lateralScaleFor(Facing facing)
+{
+    return directionOf(facing).x != 0 ? POSITION_SCALE_Y : POSITION_SCALE_X;
+}
 }
