@@ -6,15 +6,75 @@ namespace GridChassisTest
 {
 using RouteNode = uint16_t;
 constexpr int FACING_COUNT = 4;
-constexpr std::size_t ROUTE_NODE_COUNT = CELL_COUNT * FACING_COUNT;
+constexpr int MAX_LATERAL_TRIM_MM = 32;
+constexpr int MIN_LONGITUDINAL_TO_LATERAL_RATIO = 4;
+constexpr std::size_t ROUTE_AXIS_CAPACITY = SIDE + sizeof(CALIBRATED_POSITIONS) / sizeof(Point);
+static_assert(MAX_LATERAL_TRIM_MM >= 0 && MIN_LONGITUDINAL_TO_LATERAL_RATIO >= 1,
+              "Invalid lateral alignment limits");
+
+struct RouteAxis
+{
+    std::array<int, ROUTE_AXIS_CAPACITY> values{};
+    int count = SIDE;
+};
+
+// 一个规划格可以穿过多条线，每个工位都在自己的标定 X/Y 交点上。
+constexpr RouteAxis routeAxis(const std::array<int, SIDE> &base, bool horizontal)
+{
+    RouteAxis axis;
+    for (int i = 0; i < SIDE; ++i) axis.values[i] = base[i];
+    for (const Point point : CALIBRATED_POSITIONS)
+    {
+        const int value = horizontal ? point.x : point.y;
+        int index = 0;
+        while (index < axis.count && axis.values[index] < value) ++index;
+        if (index != axis.count && axis.values[index] == value) continue;
+        for (int i = axis.count; i > index; --i) axis.values[i] = axis.values[i - 1];
+        axis.values[index] = value;
+        ++axis.count;
+    }
+    return axis;
+}
+
+constexpr RouteAxis ROUTE_X = routeAxis(PLANNING_X, true);
+constexpr RouteAxis ROUTE_Y = routeAxis(PLANNING_Y, false);
+constexpr std::size_t ROUTE_NODE_COUNT = ROUTE_X.count * ROUTE_Y.count * FACING_COUNT;
 static_assert(ROUTE_NODE_COUNT <= UINT16_MAX, "Invalid grid and heading count");
 
+constexpr int routeAxisIndex(const RouteAxis &axis, int coordinate)
+{
+    int low = 0, high = axis.count;
+    while (low < high)
+    {
+        const int mid = low + (high - low) / 2;
+        if (axis.values[mid] < coordinate) low = mid + 1;
+        else high = mid;
+    }
+    return low < axis.count && axis.values[low] == coordinate ? low : -1;
+}
+
+constexpr RouteNode routeNodeAt(int column, int row, Facing facing)
+{
+    return column >= 0 && column < ROUTE_X.count && row >= 0 && row < ROUTE_Y.count &&
+           static_cast<int>(facing) < FACING_COUNT
+        ? static_cast<RouteNode>((row * ROUTE_X.count + column) * FACING_COUNT + static_cast<int>(facing) + 1) : 0;
+}
+
+constexpr RouteNode nodeAtPosition(Point point, Facing facing)
+{
+    return routeNodeAt(routeAxisIndex(ROUTE_X, point.x), routeAxisIndex(ROUTE_Y, point.y), facing);
+}
 constexpr RouteNode nodeAt(Cell cell, Facing facing)
 {
-    return validCell(cell) && static_cast<int>(facing) < FACING_COUNT
-        ? static_cast<RouteNode>((cell - 1) * FACING_COUNT + static_cast<int>(facing) + 1) : 0;
+    return validCell(cell) ? nodeAtPosition(positionOf(cell), facing) : 0;
 }
-constexpr Cell cellOf(RouteNode node) { return (node - 1) / FACING_COUNT + 1; }
+constexpr int routeLocationOf(RouteNode node) { return (node - 1) / FACING_COUNT; }
+constexpr Point routePositionOf(RouteNode node)
+{
+    const int index = routeLocationOf(node);
+    return {ROUTE_X.values[index % ROUTE_X.count], ROUTE_Y.values[index / ROUTE_X.count]};
+}
+constexpr Cell cellOf(RouteNode node) { return cellContaining(routePositionOf(node)); }
 constexpr Facing facingOf(RouteNode node) { return static_cast<Facing>((node - 1) % FACING_COUNT); }
 constexpr bool validNode(RouteNode node) { return node != 0 && node <= ROUTE_NODE_COUNT; }
 
@@ -30,49 +90,91 @@ struct Mission
     std::array<Path, LEG_COUNT> legs{};
 };
 
-constexpr int forwardDistance(RouteNode from, RouteNode to)
+struct Travel
 {
-    if (facingOf(from) != facingOf(to)) return 0;
-    const Point a = positionOf(cellOf(from)), b = positionOf(cellOf(to));
+    int forwardMm;
+    int leftMm;
+};
+
+constexpr Travel travelBetween(RouteNode from, RouteNode to)
+{
+    if (facingOf(from) != facingOf(to)) return {0, 0};
+    const Point a = routePositionOf(from), b = routePositionOf(to);
     const Point direction = directionOf(facingOf(from));
     const int dx = b.x - a.x, dy = b.y - a.y;
-    if (dx * direction.y != dy * direction.x) return 0;
-    return dx * direction.x + dy * direction.y;
+    return {dx * direction.x + dy * direction.y, -dx * direction.y + dy * direction.x};
 }
 
-// 用格号和车头朝向做 BFS。平移只沿当前航向，转向在当前格完成。
+constexpr int forwardDistance(RouteNode from, RouteNode to)
+{
+    const auto travel = travelBetween(from, to);
+    return travel.leftMm == 0 ? travel.forwardMm : 0;
+}
+
+constexpr bool travelAllowed(Travel travel)
+{
+    const int forward = travel.forwardMm < 0 ? -travel.forwardMm : travel.forwardMm;
+    const int lateral = travel.leftMm < 0 ? -travel.leftMm : travel.leftMm;
+    return forward != 0 && lateral <= MAX_LATERAL_TRIM_MM &&
+           forward >= lateral * MIN_LONGITUDINAL_TO_LATERAL_RATIO;
+}
+
+// BFS 保留前进、倒车与原地转向，并允许在纵向行驶中向目标路线做有限横向修正。
 constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path)
 {
     path.count = 0;
-    if (!validNode(from) || !validNode(to) || !map.translationClear(cellOf(from), cellOf(from)) ||
-        !map.translationClear(cellOf(to), cellOf(to))) return false;
+    if (!validNode(from) || !validNode(to)) return false;
+    const Point start = routePositionOf(from), goal = routePositionOf(to);
+    if (!map.translationClearBetween(start, start) || !map.translationClearBetween(goal, goal)) return false;
 
     std::array<RouteNode, ROUTE_NODE_COUNT + 1> parent{};
     std::array<RouteNode, ROUTE_NODE_COUNT> queue{};
     std::size_t first = 0, count = 1;
+    const int goalLocation = routeLocationOf(to);
+    const int goalColumn = goalLocation % ROUTE_X.count, goalRow = goalLocation / ROUTE_X.count;
+    const bool allowLateralTrim = start.x != goal.x && start.y != goal.y;
     parent[from] = from;
     queue[0] = from;
     while (first < count && parent[to] == 0)
     {
         const RouteNode current = queue[first++];
-        const Cell cell = cellOf(current);
+        const Point position = routePositionOf(current);
         const Facing facing = facingOf(current);
         const Point direction = directionOf(facing);
-        const int column = columnOf(cell), row = rowOf(cell);
-        const Cell adjacent[] = {cellAt(column + direction.x, row + direction.y),
-                                 cellAt(column - direction.x, row - direction.y)};
-        for (Cell other : adjacent)
+        const int location = routeLocationOf(current);
+        const int column = location % ROUTE_X.count, row = location / ROUTE_X.count;
+        const auto enqueueTravel = [&](RouteNode next)
         {
-            const RouteNode next = nodeAt(other, facing);
-            if (next == 0 || parent[next] != 0 || !map.translationClear(cell, other)) continue;
+            if (next == 0 || parent[next] != 0 || !map.sweptTranslationClear(position, routePositionOf(next))) return;
             parent[next] = current;
             queue[count++] = next;
+        };
+        enqueueTravel(routeNodeAt(column + direction.x, row + direction.y, facing));
+        enqueueTravel(routeNodeAt(column - direction.x, row - direction.y, facing));
+        const bool horizontal = direction.x != 0;
+        const int lateralDelta = horizontal ? goal.y - position.y : goal.x - position.x;
+        const int lateral = lateralDelta < 0 ? -lateralDelta : lateralDelta;
+        if (allowLateralTrim && lateral != 0 && lateral <= MAX_LATERAL_TRIM_MM)
+        {
+            const auto &axis = horizontal ? ROUTE_X : ROUTE_Y;
+            const int index = horizontal ? column : row;
+            for (int step : {1, -1})
+            {
+                for (int i = index + step; i >= 0 && i < axis.count; i += step)
+                {
+                    const int forward = (axis.values[i] - axis.values[index]) * step;
+                    if (forward < lateral * MIN_LONGITUDINAL_TO_LATERAL_RATIO) continue;
+                    enqueueTravel(horizontal ? routeNodeAt(i, goalRow, facing)
+                                             : routeNodeAt(goalColumn, i, facing));
+                    break;
+                }
+            }
         }
-        if (map.turnClear(cell))
+        if (map.turnClearAt(position))
         {
             for (int offset : {1, 3})
             {
-                const RouteNode next = nodeAt(cell, static_cast<Facing>((static_cast<int>(facing) + offset) % FACING_COUNT));
+                const RouteNode next = routeNodeAt(column, row, static_cast<Facing>((static_cast<int>(facing) + offset) % FACING_COUNT));
                 if (parent[next] != 0) continue;
                 parent[next] = current;
                 queue[count++] = next;
@@ -108,7 +210,26 @@ constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path)
         path.nodes[i] = path.nodes[length - 1 - i];
         path.nodes[length - 1 - i] = node;
     }
-    path.count = length;
+    std::size_t kept = 1;
+    for (std::size_t i = 1; i < length; ++i)
+    {
+        const RouteNode next = path.nodes[i];
+        if (kept >= 2)
+        {
+            const RouteNode start = path.nodes[kept - 2], middle = path.nodes[kept - 1];
+            const auto before = travelBetween(start, middle), after = travelBetween(middle, next);
+            // 把修正并入同向直行段前，再检查整段新扫掠范围。
+            if (before.forwardMm * after.forwardMm > 0 && ((before.leftMm == 0) != (after.leftMm == 0)) &&
+                travelAllowed(travelBetween(start, next)) &&
+                map.sweptTranslationClear(routePositionOf(start), routePositionOf(next)))
+            {
+                path.nodes[kept - 1] = next;
+                continue;
+            }
+        }
+        path.nodes[kept++] = next;
+    }
+    path.count = kept;
     return true;
 }
 
@@ -122,8 +243,8 @@ constexpr bool planMission(const Map &map, Cell start, Mission &mission)
     for (std::size_t i = 0; i < WORK_STOP_COUNT; ++i)
     {
         const Stop &stop = WORK_STOPS[i];
-        if (!map.turnClear(stop.cell)) return false;
-        const RouteNode goal = nodeAt(stop.cell, stop.facing);
+        if (!map.turnClearAt(stop.position)) return false;
+        const RouteNode goal = nodeAtPosition(stop.position, stop.facing);
         if (!plan(map, current, goal, mission.legs[i])) return false;
         current = goal;
     }

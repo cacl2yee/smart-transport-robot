@@ -4,6 +4,9 @@
 #include <Arduino.h>
 #include "AccelStepper.h"
 #include "PID.h"
+#ifdef ROBOT_GRID_CHASSIS
+#include "GridChassisTest/Config.h"
+#endif
 // [实机必调] 底盘驱动器引脚，必须与主控接线逐项核对。
 #define LED PA15
 #define enPin PE13 // 共同的使能引脚
@@ -22,14 +25,20 @@
 #define Step_Angle 1.8                    // [实机必调] 电机步距角°，按电机铭牌填写
 #define Step_Num (360 / Step_Angle)       // 全步进一圈的步数，即转一圈走多少个步距角
 #define MicroStep 32                      // [实机必调] 驱动器细分，必须与拨码/驱动器设置一致
-#define Pulse_Num (Step_Num * MicroStep)  // 当前细分步数下，走一圈的脉冲个数
 #define LR_WHEELS_DISTANCE 195            // [实机必调] 左右轮接地点中心距离mm，影响旋转角度
 #define FR_WHEELS_DISTANCE 185            // [实机必调] 前后轮接地点中心距离mm，影响旋转角度
 #define MAX_Rpm 3000                      // [按需调整] 电机/驱动器允许的最大转速
 #define C_Wheel (M_PI * D_Wheel)          // 车轮转一圈的移动距离,车轮周长(mm)
+#ifdef ROBOT_GRID_CHASSIS
+constexpr float Pulse_Num = GridChassisTest::Config::PULSES_PER_REV;
+constexpr float PulseNum_mm = GridChassisTest::Config::PULSES_PER_MM;
+constexpr float rotationFactor = GridChassisTest::Config::ROTATION_RADIUS_MM * PulseNum_mm;
+#else
+#define Pulse_Num (Step_Num * MicroStep)  // 当前细分步数下，走一圈的脉冲个数
 #define PULSES_PER_METER 10000.0f          // [实机必调] 来自正方形实测程序的每米脉冲数
 #define PulseNum_mm (PULSES_PER_METER / 1000.0f) // 每毫米10脉冲
 const float rotationFactor = (LR_WHEELS_DISTANCE / 2.0 + FR_WHEELS_DISTANCE / 2.0) * PulseNum_mm; // [实机必调] 用原地旋转360°实测校准轮距
+#endif
 
 // 闭环运动相关参数说明
 #define MaxError_Rot 0.01 // 用于陀螺仪修正角度的阈值，单位为rad
@@ -39,10 +48,17 @@ const float rotationFactor = (LR_WHEELS_DISTANCE / 2.0 + FR_WHEELS_DISTANCE / 2.
 // 旧版跟随接口仍需该安全余量；机械臂最终任务已迁移到FinalTask。
 #define Grab_Margin -15
 // [实机必调] 四轮方向。架空测试MoveCar(+X,0)，若某轮反转，只修改对应符号。
+#ifdef ROBOT_GRID_CHASSIS
+constexpr int8_t motor1_CW = GridChassisTest::Config::MOTOR_SIGNS[0];
+constexpr int8_t motor2_CW = GridChassisTest::Config::MOTOR_SIGNS[1];
+constexpr int8_t motor3_CW = GridChassisTest::Config::MOTOR_SIGNS[2];
+constexpr int8_t motor4_CW = GridChassisTest::Config::MOTOR_SIGNS[3];
+#else
 #define motor1_CW (-1)
 #define motor2_CW (1)
 #define motor3_CW (-1)
 #define motor4_CW (1)
+#endif
 // 全局坐标，记录当前偏航角，单位为rad与°，统一以逆时针为正，且范围转换为180~-180
 extern float CurrentRad;
 extern float CurrentYaw; // 陀螺仪相对实测角（度），启动朝向为0，用于屏幕显示

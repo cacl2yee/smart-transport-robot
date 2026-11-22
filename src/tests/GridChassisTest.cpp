@@ -8,6 +8,7 @@
 #include "GridChassisTest/Config.h"
 #include "GridChassisTest/Planner.h"
 #include "GridChassisTest/PositionConfig.h"
+#include "GridChassisTest/WheelMotion.h"
 #include "GridChassisTest/ScreenInput.h"
 #include "RobotConfig.h"
 
@@ -79,20 +80,21 @@ void stop(const char *reason)
 void commandWheels(const long (&steps)[4], float rpm, float accelerationTimeS)
 {
     const float maxSpeed = Pins::PULSES_PER_REV * rpm / 60.0f;
-    const float acceleration = maxSpeed / accelerationTimeS;
-    for (std::size_t i = 0; i < 4; ++i)
-    {
-        wheels[i]->setMaxSpeed(maxSpeed);
-        wheels[i]->setAcceleration(acceleration);
-        wheels[i]->move(steps[i] * Pins::MOTOR_SIGNS[i]);
-    }
+    const long signedSteps[] = {steps[0] * Pins::MOTOR_SIGNS[0], steps[1] * Pins::MOTOR_SIGNS[1],
+                                steps[2] * Pins::MOTOR_SIGNS[2], steps[3] * Pins::MOTOR_SIGNS[3]};
+    commandWheelMoves(wheels, signedSteps, maxSpeed, accelerationTimeS);
 }
 
-void moveWheels(long forward, long turn, float rpm, float accelerationTimeS)
+void rotateWheels(long turn, float rpm)
 {
-    // 中间路线只下发纵向行驶或原地旋转。
-    const long steps[] = {forward - turn, forward + turn, forward - turn, forward + turn};
-    commandWheels(steps, rpm, accelerationTimeS);
+    const long steps[] = {-turn, turn, -turn, turn};
+    commandWheels(steps, rpm, Pins::ROTATION_ACCELERATION_TIME_S);
+}
+
+void translateWheels(long forward, long left)
+{
+    const long steps[] = {forward - left, forward + left, forward + left, forward - left};
+    commandWheels(steps, Pins::MOVE_RPM, Pins::ACCELERATION_TIME_S);
 }
 
 void shiftAtParking(bool departing)
@@ -100,9 +102,8 @@ void shiftAtParking(bool departing)
     // 停车位车头朝 +Y，出发向左（场地 -X）横移，最终入位向右横移。
     const long magnitude = std::lround(PARKING_SIDE_SHIFT_MM * PositionConfig::POSITION_SCALE_X * Pins::PULSES_PER_MM);
     const long left = departing ? magnitude : -magnitude;
-    const long steps[] = {-left, left, left, -left};
     Serial.println(departing ? "PARKING_SHIFT_OUT" : "PARKING_SHIFT_IN");
-    commandWheels(steps, Pins::MOVE_RPM, Pins::ACCELERATION_TIME_S);
+    translateWheels(0, left);
     enter(departing ? State::DepartureShift : State::ParkingShift);
 }
 
@@ -181,7 +182,7 @@ bool serviceHeadingCorrection(uint32_t now)
     Serial.print("HEADING target_deg="); Serial.print(targetHeading / RADIANS_PER_DEGREE, 2);
     Serial.print(" measured_deg="); Serial.print(measured / RADIANS_PER_DEGREE, 2);
     Serial.print(" error_deg="); Serial.println(error / RADIANS_PER_DEGREE, 2);
-    moveWheels(0, pulses, rpm, Pins::ROTATION_ACCELERATION_TIME_S);
+    rotateWheels(pulses, rpm);
     commandedTurn += std::abs(command);
     ++turnCommands;
     turnMoving = true;
@@ -205,18 +206,18 @@ void advanceSegment()
     {
         const RouteNode current = path.nodes[pathIndex];
         const RouteNode next = path.nodes[pathIndex + 1];
-        if (cellOf(current) == cellOf(next))
+        if (routeLocationOf(current) == routeLocationOf(next))
         {
             ++pathIndex;
             startHeadingCorrection(facingOf(next));
             return;
         }
-        const int distanceMm = forwardDistance(current, next);
-        if (distanceMm == 0) { stop("INVALID_FORWARD_SEGMENT"); return; }
+        const auto travel = travelBetween(current, next);
+        if (!travelAllowed(travel)) { stop("INVALID_FORWARD_SEGMENT"); return; }
         ++pathIndex;
-        const float scale = PositionConfig::scaleFor(facingOf(current));
-        moveWheels(std::lround(distanceMm * scale * Pins::PULSES_PER_MM), 0,
-                   Pins::MOVE_RPM, Pins::ACCELERATION_TIME_S);
+        const auto facing = facingOf(current);
+        translateWheels(std::lround(travel.forwardMm * PositionConfig::scaleFor(facing) * Pins::PULSES_PER_MM),
+                        std::lround(travel.leftMm * PositionConfig::lateralScaleFor(facing) * Pins::PULSES_PER_MM));
         enter(State::Travel);
         return;
     }
@@ -226,7 +227,7 @@ void advanceSegment()
         return;
     }
     // 末步若已原地转向，就已用新帧确认过工作航向；直线驶入后再测一次。
-    if (pathIndex > 0 && cellOf(path.nodes[pathIndex - 1]) == cellOf(path.nodes[pathIndex])) dwell();
+    if (pathIndex > 0 && routeLocationOf(path.nodes[pathIndex - 1]) == routeLocationOf(path.nodes[pathIndex])) dwell();
     else startHeadingCorrection(WORK_STOPS[legIndex].facing, State::WorkHeading);
 }
 

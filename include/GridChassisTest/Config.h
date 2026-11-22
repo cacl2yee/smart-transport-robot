@@ -18,7 +18,7 @@ constexpr uint32_t BUTTON_DEBOUNCE_MS = 30;
 constexpr uint32_t DRIVER_RESET_MS = 5;
 constexpr uint32_t DRIVER_SETTLE_MS = 100;
 
-// gridchassistest 独立的最高转速。
+// 两个网格环境共用的最高转速。
 constexpr float MOVE_RPM = 140.0f;
 constexpr float ROTATE_RPM = 110.0f;
 // 两个网格环境共用的移动和原地转向加速时间。
@@ -28,7 +28,7 @@ constexpr float PULSES_PER_REV = 6400.0f; // 电机每转 200 整步，驱动器
 constexpr float PULSES_PER_MM = 10.0f;
 constexpr float ROTATION_RADIUS_MM = 190.0f;
 
-// 沿用正式环境当前航向标定与校正参数，单独保存在 grid 配置。
+// 两个网格环境共用的航向标定与校正参数。
 constexpr float IMU_ANGLE_SCALE = 1.0f;
 constexpr float HEADING_PID_KP = 0.3f;
 constexpr float HEADING_PID_KI = 0.0f;
