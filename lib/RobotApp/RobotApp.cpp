@@ -48,6 +48,8 @@ static_assert(ROUTE_COUNT == GridChassisTest::LEG_COUNT, "The grid and task rout
 constexpr float activeQrSearchDistanceMm = GridRobot::QR_SEARCH_DISTANCE_MM;
 constexpr float qrSearchPositionScale = GridChassisTest::PositionConfig::scaleFor(GridChassisTest::QR_STOP.facing);
 uint32_t gridImuSampleAt = 0;
+float qrSearchOriginForwardMm = 0.0f;
+bool qrSearchBraking = false;
 #else
 constexpr float activeQrSearchDistanceMm = QR_CENTER_SEARCH_DISTANCE_MM;
 constexpr float qrSearchPositionScale = POSITION_SCALE;
@@ -67,7 +69,9 @@ enum MoveState
     MOVE_WAIT,
     QR_CENTER_SEARCH_COMMAND,
     QR_CENTER_SEARCH_WAIT,
+#ifndef ROBOT_GRID_CHASSIS
     QR_CENTER_RETURN_WAIT,
+#endif
     WAIT_QR_RESULT,
     ROTATE_COMMAND,
     ROTATE_WAIT,
@@ -94,7 +98,9 @@ const char *moveStateName(MoveState state)
     case MOVE_WAIT: return "MOVE_WAIT";
     case QR_CENTER_SEARCH_COMMAND: return "QR_CENTER_SEARCH_COMMAND";
     case QR_CENTER_SEARCH_WAIT: return "QR_CENTER_SEARCH_WAIT";
+#ifndef ROBOT_GRID_CHASSIS
     case QR_CENTER_RETURN_WAIT: return "QR_CENTER_RETURN_WAIT";
+#endif
     case WAIT_QR_RESULT: return "WAIT_QR_RESULT";
     case ROTATE_COMMAND: return "ROTATE_COMMAND";
     case ROTATE_WAIT: return "ROTATE_WAIT";
@@ -821,6 +827,8 @@ void beginQrDepartureScan()
     qrScanEnabled = true;
 
 #ifdef ROBOT_GRID_CHASSIS
+    qrSearchOriginForwardMm = chassis.forwardMotorPositionMm();
+    qrSearchBraking = false;
     Serial.println("GRID QR scan enabled at QR stop");
 #else
     Serial.println("QR scan enabled while leaving QR zone");
@@ -948,6 +956,37 @@ void beginStraightDepartureToNextPoint()
 #endif
 }
 
+#ifdef ROBOT_GRID_CHASSIS
+void recordGridQrSearchPosition()
+{
+    const auto &qr = GridChassisTest::QR_STOP;
+    const auto direction = GridChassisTest::directionOf(qr.facing);
+    qrCenterSearchOffsetMm = (chassis.forwardMotorPositionMm() - qrSearchOriginForwardMm) / qrSearchPositionScale;
+    Current_X = qr.position.x + direction.x * qrCenterSearchOffsetMm;
+    Current_Y = qr.position.y + direction.y * qrCenterSearchOffsetMm;
+}
+
+void finishGridQrSearch()
+{
+    recordGridQrSearchPosition();
+    if (fabsf(qrCenterSearchOffsetMm) > 0.01f)
+    {
+        const auto obstacles = GridChassisTest::obstaclesFromMask(gridScreenInput.mask());
+        if (!gridNavigator.replanQrDeparture(obstacles.map(), Current_X, Current_Y))
+        {
+            stopGridChassis("QR_NO_SAFE_DEPARTURE");
+            Serial_TJCHMI.print("t1.txt=\"NO PATH\"\xff\xff\xff");
+            return;
+        }
+    }
+    Serial.print("GRID QR DEPARTURE X/Y(mm)=");
+    Serial.print(Current_X, 2);
+    Serial.print('/');
+    Serial.println(Current_Y, 2);
+    beginStraightDepartureToNextPoint();
+}
+#endif
+
 void finishHeadingCorrection()
 {
     Rot_PID.PID_Init(HEADING_PID_KP, HEADING_PID_KI,
@@ -1060,8 +1099,7 @@ void RobotApp_Loop()
     updateImu();
     const bool gridMotionActive =
         moveState == MOVE_COMMAND || moveState == MOVE_WAIT ||
-        moveState == QR_CENTER_SEARCH_COMMAND || moveState == QR_CENTER_SEARCH_WAIT ||
-        moveState == QR_CENTER_RETURN_WAIT;
+        moveState == QR_CENTER_SEARCH_COMMAND || moveState == QR_CENTER_SEARCH_WAIT;
     if (gridMotionActive && !gridImuFresh()) stopGridChassis("IMU_FRAME_TIMEOUT");
 #endif
     chassis.service();
@@ -1259,19 +1297,21 @@ void RobotApp_Loop()
 
     case QR_CENTER_SEARCH_COMMAND:
     {
+#ifdef ROBOT_GRID_CHASSIS
+        if (taskCodeReady)
+        {
+            finishGridQrSearch();
+            break;
+        }
+        if (millis() - stateTime < GridRobot::QR_SCAN_SETTLE_MS) break;
+#else
         // 若相机恰好在下一段搜索动作下发前完成识别，小车本来就在中心，直接继续路线。
         if (taskCodeReady && fabsf(qrCenterSearchOffsetMm) < 0.01f)
         {
-#ifdef ROBOT_GRID_CHASSIS
-            Serial.println("GRID QR: code ready at work stop");
-#else
             Serial.println("QR CENTER SEARCH: code ready at center");
-#endif
             beginStraightDepartureToNextPoint();
             break;
         }
-#ifdef ROBOT_GRID_CHASSIS
-        if (millis() - stateTime < GridRobot::QR_SCAN_SETTLE_MS) break;
 #endif
 
         const float travelMm =
@@ -1289,8 +1329,23 @@ void RobotApp_Loop()
     }
 
     case QR_CENTER_SEARCH_WAIT:
+#ifdef ROBOT_GRID_CHASSIS
+        if (taskCodeReady && !motorsStopped() && !qrSearchBraking)
+        {
+            chassis.brake();
+            qrSearchBraking = true;
+        }
+#endif
         if (motorsStopped())
         {
+#ifdef ROBOT_GRID_CHASSIS
+            if (taskCodeReady)
+            {
+                finishGridQrSearch();
+                break;
+            }
+            recordGridQrSearchPosition();
+#else
             qrCenterSearchOffsetMm = qrCenterSearchTargetOffsetMm;
             if (taskCodeReady)
             {
@@ -1301,34 +1356,29 @@ void RobotApp_Loop()
                                   0.0f, QR_CENTER_SEARCH_RPM,
                                   ACCEL_TIME_S);
                 moveState = QR_CENTER_RETURN_WAIT;
+                break;
             }
-            else
-            {
-                qrCenterSearchTargetOffsetMm =
-                    qrCenterSearchTargetOffsetMm > 0.0f
-                        ? -activeQrSearchDistanceMm
-                        : activeQrSearchDistanceMm;
-                moveState = QR_CENTER_SEARCH_COMMAND;
-            }
+#endif
+            qrCenterSearchTargetOffsetMm = qrCenterSearchTargetOffsetMm > 0.0f
+                ? -activeQrSearchDistanceMm : activeQrSearchDistanceMm;
+            moveState = QR_CENTER_SEARCH_COMMAND;
         }
         break;
 
+#ifndef ROBOT_GRID_CHASSIS
     case QR_CENTER_RETURN_WAIT:
         if (motorsStopped())
         {
             qrCenterSearchOffsetMm = 0.0f;
-#ifdef ROBOT_GRID_CHASSIS
-            Serial.println("GRID QR: returned to work stop");
-#else
             const CAR_GOAL_POINT &center = routeTargetAt(routeIndex);
             Current_X = center.x;
             Current_Y = center.y;
             Serial.println("QR CENTER SEARCH: returned to map center");
-#endif
             Serial_TJCHMI.print("t1.txt=\"QROK\"\xff\xff\xff");
             beginStraightDepartureToNextPoint();
         }
         break;
+#endif
 
     case WAIT_QR_RESULT:
         if (taskCodeReady)

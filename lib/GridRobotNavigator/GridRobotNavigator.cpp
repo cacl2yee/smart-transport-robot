@@ -13,8 +13,59 @@ namespace DriveConfig = GridChassisTest::Config;
 bool Navigator::prepare(const Grid::Map &map, Grid::Cell start)
 {
     parking_ = Grid::NO_CELL;
+    qrDepartureReplanned_ = false;
     if (!GridRobot::planMission(map, start, mission_)) return false;
     parking_ = start;
+    return true;
+}
+
+bool Navigator::replanQrDeparture(const Grid::Map &map, float x, float y)
+{
+    if (!planReady() || !std::isfinite(x) || !std::isfinite(y)) return false;
+    const auto &qr = Grid::QR_STOP;
+    const bool horizontal = Grid::directionOf(qr.facing).x != 0;
+    const float coordinate = horizontal ? x : y;
+    const int fixedAxis = horizontal ? qr.position.y : qr.position.x;
+    if (fabsf((horizontal ? y : x) - fixedAxis) > 0.01f || coordinate < 0 || coordinate >= Grid::FIELD_MM)
+        return false;
+
+    const auto scanPoint = [horizontal, fixedAxis](int along) {
+        return horizontal ? Grid::Point{along, fixedAxis} : Grid::Point{fixedAxis, along};
+    };
+    const auto lower = scanPoint(static_cast<int>(floorf(coordinate)));
+    const auto upper = scanPoint(static_cast<int>(ceilf(coordinate)));
+    const auto &axis = horizontal ? Grid::ROUTE_X : Grid::ROUTE_Y;
+    int next = 0;
+    while (next < axis.count && axis.values[next] < coordinate) ++next;
+
+    const auto target = Grid::nodeAtPosition(Grid::RAW_STOP.position, Grid::RAW_STOP.facing);
+    auto &path = mission_.legs[FIRST_RAW_LEG];
+    Grid::Path candidate;
+    float bestDistance = INFINITY;
+    // 从轮组脉冲估算的停车点接入相邻规划线，选择总移动距离较短的一条。
+    for (int index : {next, next - 1})
+    {
+        if (index < 0 || index >= axis.count) continue;
+        const auto join = scanPoint(axis.values[index]);
+        if (!map.translationClearBetween(lower, join) || !map.translationClearBetween(upper, join)) continue;
+        if (!Grid::plan(map, Grid::nodeAtPosition(join, qr.facing), target, candidate)) continue;
+
+        float distance = fabsf(axis.values[index] - coordinate);
+        for (std::size_t i = 1; i < candidate.count; ++i)
+        {
+            const auto travel = Grid::travelBetween(candidate.nodes[i - 1], candidate.nodes[i]);
+            distance += std::abs(travel.forwardMm) + std::abs(travel.leftMm);
+        }
+        if (distance >= bestDistance) continue;
+        bestDistance = distance;
+        std::copy_n(candidate.nodes.begin(), candidate.count, path.nodes.begin());
+        path.count = candidate.count;
+    }
+    if (!std::isfinite(bestDistance)) return false;
+    qrStartX_ = x;
+    qrStartY_ = y;
+    qrStartTurnClear_ = map.turnClearAt(lower) && map.turnClearAt(upper);
+    qrDepartureReplanned_ = true;
     return true;
 }
 
@@ -23,7 +74,9 @@ bool Navigator::startLeg(std::size_t leg, float x, float y, uint32_t sequence)
     if (!planReady() || leg >= mission_.legs.size() || mission_.legs[leg].count == 0) return false;
     const auto &path = mission_.legs[leg];
     const auto point = leg == 0 ? Grid::positionOf(parking_) : Grid::routePositionOf(path.nodes[0]);
-    if (fabsf(x - point.x) > 0.01f || fabsf(y - point.y) > 0.01f) return false;
+    const bool qrDeparture = leg == FIRST_RAW_LEG && qrDepartureReplanned_;
+    const float startX = qrDeparture ? qrStartX_ : point.x, startY = qrDeparture ? qrStartY_ : point.y;
+    if (fabsf(x - startX) > 0.01f || fabsf(y - startY) > 0.01f) return false;
     leg_ = leg;
     pathIndex_ = 0;
     Serial.print("GRID LEG "); Serial.print(leg_ + 1);
@@ -41,15 +94,27 @@ void Navigator::recordPosition(Grid::Point point, float &x, float &y)
 
 void Navigator::shiftAtParking(bool departing)
 {
-    const float left = departing ? Grid::PARKING_SIDE_SHIFT_MM : -Grid::PARKING_SIDE_SHIFT_MM;
+    const auto parking = Grid::positionOf(parking_);
+    const auto &returnPath = mission_.legs[Grid::WORK_STOP_COUNT];
+    const auto lane = departing ? mission_.departure : Grid::routePositionOf(returnPath.nodes[returnPath.count - 1]);
+    const float left = departing ? parking.x - lane.x : lane.x - parking.x;
     chassis_.moveLocal(0.0f, left * Grid::PositionConfig::POSITION_SCALE_X,
                        DriveConfig::MOVE_RPM, DriveConfig::ACCELERATION_TIME_S);
     phase_ = departing ? Phase::DepartureShift : Phase::ParkingShift;
 }
 
-void Navigator::beginHeading(Grid::Facing facing, uint32_t sequence, Phase phase)
+void Navigator::drive(Grid::Travel travel, Grid::Facing facing)
+{
+    chassis_.moveLocal(travel.forwardMm * Grid::PositionConfig::scaleFor(facing),
+                       travel.leftMm * Grid::PositionConfig::lateralScaleFor(facing),
+                       DriveConfig::MOVE_RPM, DriveConfig::ACCELERATION_TIME_S);
+    phase_ = Phase::Drive;
+}
+
+void Navigator::beginHeading(Grid::Facing facing, uint32_t sequence, Phase phase, float plannedTurn)
 {
     targetYaw_ = Grid::yawDeg(facing) * Grid::RADIANS_PER_DEGREE;
+    plannedTurn_ = plannedTurn;
     turnTravel_ = 0;
     turnCommands_ = 0;
     turning_ = false;
@@ -98,14 +163,21 @@ Progress Navigator::serviceHeading(float yaw, uint32_t sequence, bool allowCorre
         turnCommands_ = 0;
     }
     float command = error;
-    if (turnCommands_ != 0)
+    const bool usePlannedTurn = plannedTurn_ != 0.0f;
+    if (usePlannedTurn)
+    {
+        // 拐点首次按理论角度转动，停车后用圆周最短角差做陀螺仪闭环微调。
+        command = plannedTurn_;
+        plannedTurn_ = 0.0f;
+    }
+    else if (turnCommands_ != 0)
     {
         Rot_PID.PID_Calc(yaw + error, yaw);
         command = Rot_PID.output;
         if (command * error <= 0) command = DriveConfig::HEADING_PID_KP * error;
     }
     command = std::clamp(command, -remaining, remaining);
-    const float errorMagnitude = fabsf(error);
+    const float errorMagnitude = usePlannedTurn ? fabsf(command) : fabsf(error);
     const float rpm = errorMagnitude < DriveConfig::ROTATION_SLOW_ERROR_RAD
         ? std::max(DriveConfig::ROTATION_MIN_RPM,
                    DriveConfig::ROTATE_RPM * errorMagnitude / DriveConfig::ROTATION_SLOW_ERROR_RAD)
@@ -123,6 +195,15 @@ Progress Navigator::service(float yaw, uint32_t sequence, float &x, float &y)
     switch (phase_)
     {
     case Phase::DepartureShift:
+        if (!chassis_.isIdle()) return Progress::Moving;
+        recordPosition(mission_.departure, x, y);
+        if (mission_.directQrApproach)
+        {
+            drive(Grid::travelBetween(mission_.departure, Grid::QR_STOP.position, Grid::START_FACING), Grid::START_FACING);
+            return Progress::Moving;
+        }
+        phase_ = Phase::Dispatch;
+        break;
     case Phase::Drive:
         if (!chassis_.isIdle()) return Progress::Moving;
         recordPosition(Grid::routePositionOf(path.nodes[pathIndex_]), x, y);
@@ -135,8 +216,35 @@ Progress Navigator::service(float yaw, uint32_t sequence, float &x, float &y)
     case Phase::DepartureHeading:
     case Phase::Turn:
     {
-        const auto result = serviceHeading(yaw, sequence, leg_ != SECOND_RAW_LEG || phase_ == Phase::Turn);
+        const bool qrDeparture = phase_ == Phase::DepartureHeading && leg_ == FIRST_RAW_LEG && qrDepartureReplanned_;
+        const bool allowCorrection = phase_ == Phase::Turn ||
+            (leg_ != SECOND_RAW_LEG && (!qrDeparture || qrStartTurnClear_));
+        const auto result = serviceHeading(yaw, sequence, allowCorrection);
         if (result != Progress::Arrived) return result;
+        if (qrDeparture)
+        {
+            const auto join = Grid::routePositionOf(path.nodes[0]);
+            const auto facing = Grid::facingOf(path.nodes[0]);
+            const auto direction = Grid::directionOf(facing);
+            float distance = (join.x - x) * direction.x + (join.y - y) * direction.y;
+            if (fabsf(distance) > 0.01f)
+            {
+                // 两段在同一直线上同向时，直接驶过接入点。
+                if (path.count > 1)
+                {
+                    const int next = Grid::forwardDistance(path.nodes[0], path.nodes[1]);
+                    if (distance * next > 0)
+                    {
+                        distance += next;
+                        ++pathIndex_;
+                    }
+                }
+                chassis_.moveLocal(distance * Grid::PositionConfig::scaleFor(facing), 0.0f,
+                                   DriveConfig::MOVE_RPM, DriveConfig::ACCELERATION_TIME_S);
+                phase_ = Phase::Drive;
+                return Progress::Moving;
+            }
+        }
         phase_ = Phase::Dispatch;
         break;
     }
@@ -157,19 +265,17 @@ Progress Navigator::service(float yaw, uint32_t sequence, float &x, float &y)
     const auto next = path.nodes[pathIndex_ + 1];
     if (Grid::routeLocationOf(current) == Grid::routeLocationOf(next))
     {
+        const float plannedTurn = Grid::shortestAngle((Grid::yawDeg(Grid::facingOf(next)) -
+            Grid::yawDeg(Grid::facingOf(current))) * Grid::RADIANS_PER_DEGREE);
         ++pathIndex_;
-        beginHeading(Grid::facingOf(next), sequence, Phase::Turn);
+        beginHeading(Grid::facingOf(next), sequence, Phase::Turn, plannedTurn);
     }
     else
     {
         const auto travel = Grid::travelBetween(current, next);
         if (!Grid::travelAllowed(travel)) return Progress::Fault;
-        const auto facing = Grid::facingOf(current);
-        chassis_.moveLocal(travel.forwardMm * Grid::PositionConfig::scaleFor(facing),
-                           travel.leftMm * Grid::PositionConfig::lateralScaleFor(facing),
-                           DriveConfig::MOVE_RPM, DriveConfig::ACCELERATION_TIME_S);
         ++pathIndex_;
-        phase_ = Phase::Drive;
+        drive(travel, Grid::facingOf(current));
     }
     return Progress::Moving;
 }

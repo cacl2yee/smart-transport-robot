@@ -15,6 +15,7 @@ public:
 
     bool prepare(const GridChassisTest::Map &map, GridChassisTest::Cell start);
     bool planReady() const { return GridChassisTest::validCell(parking_); }
+    bool replanQrDeparture(const GridChassisTest::Map &map, float x, float y);
     bool startLeg(std::size_t leg, float x, float y, uint32_t sequence);
     Progress service(float yaw, uint32_t sequence, float &x, float &y);
 
@@ -23,16 +24,19 @@ private:
 
     void recordPosition(GridChassisTest::Point point, float &x, float &y);
     void shiftAtParking(bool departing);
-    void beginHeading(GridChassisTest::Facing facing, uint32_t sequence, Phase phase);
+    void drive(GridChassisTest::Travel travel, GridChassisTest::Facing facing);
+    void beginHeading(GridChassisTest::Facing facing, uint32_t sequence, Phase phase, float plannedTurn = 0.0f);
     Progress serviceHeading(float yaw, uint32_t sequence, bool allowCorrection);
 
     Chassis &chassis_;
     GridChassisTest::Mission mission_;
     GridChassisTest::Cell parking_ = GridChassisTest::NO_CELL;
+    float qrStartX_ = 0, qrStartY_ = 0;
+    bool qrDepartureReplanned_ = false, qrStartTurnClear_ = false;
     std::size_t leg_ = 0, pathIndex_ = 0;
     Phase phase_ = Phase::Dispatch;
     GridChassisTest::HeadingArrival headingArrival_;
-    float targetYaw_ = 0, turnTravel_ = 0;
+    float targetYaw_ = 0, turnTravel_ = 0, plannedTurn_ = 0;
     uint32_t turnStartedAt_ = 0, turnStoppedAt_ = 0;
     uint8_t turnCommands_ = 0;
     bool turning_ = false;

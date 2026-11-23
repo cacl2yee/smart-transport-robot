@@ -13,6 +13,10 @@ public:
     // 非阻塞服务：每次主循环都必须调用，负责输出步进脉冲。
     void service();
     bool isIdle() const;
+    void brake();
+
+    // 依四轮脉冲估算车身纵向累计位移。场地补偿由调用方换算。
+    float forwardMotorPositionMm() const;
 
     // 单位：mm、rpm、s。函数只下发运动目标，不等待到位。
     void moveLocal(float forwardMm, float leftMm,
