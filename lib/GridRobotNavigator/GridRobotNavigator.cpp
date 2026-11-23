@@ -29,7 +29,7 @@ bool Navigator::startLeg(std::size_t leg, float x, float y, uint32_t sequence)
     Serial.print("GRID LEG "); Serial.print(leg_ + 1);
     Serial.print(" target_cell="); Serial.println(Grid::cellOf(path.nodes[path.count - 1]));
     if (leg_ == 0) shiftAtParking(true);
-    else beginHeading(Grid::facingOf(path.nodes[0]), sequence, Phase::Turn);
+    else beginHeading(Grid::facingOf(path.nodes[0]), sequence, Phase::DepartureHeading);
     return true;
 }
 
@@ -60,7 +60,7 @@ void Navigator::beginHeading(Grid::Facing facing, uint32_t sequence, Phase phase
     phase_ = phase;
 }
 
-Progress Navigator::serviceHeading(float yaw, uint32_t sequence)
+Progress Navigator::serviceHeading(float yaw, uint32_t sequence, bool allowCorrection)
 {
     const uint32_t now = millis();
     if (now - turnStartedAt_ >= DriveConfig::TURN_TIMEOUT_MS)
@@ -84,6 +84,7 @@ Progress Navigator::serviceHeading(float yaw, uint32_t sequence)
                                                 DriveConfig::HEADING_STABLE_SAMPLES, DriveConfig::HEADING_STABLE_MS);
     if (result == Grid::HeadingResult::Waiting) return Progress::Moving;
     if (result == Grid::HeadingResult::Reached) return Progress::Arrived;
+    if (!allowCorrection) return Progress::Moving;
 
     const float remaining = DriveConfig::MAX_ROTATION_TRAVEL_RAD - turnTravel_;
     if (remaining <= 0.0001f)
@@ -131,15 +132,17 @@ Progress Navigator::service(float yaw, uint32_t sequence, float &x, float &y)
         if (!chassis_.isIdle()) return Progress::Moving;
         recordPosition(Grid::positionOf(parking_), x, y);
         return Progress::Arrived;
+    case Phase::DepartureHeading:
     case Phase::Turn:
     {
-        const auto result = serviceHeading(yaw, sequence);
+        const auto result = serviceHeading(yaw, sequence, leg_ != SECOND_RAW_LEG || phase_ == Phase::Turn);
         if (result != Progress::Arrived) return result;
         phase_ = Phase::Dispatch;
         break;
     }
     case Phase::StopHeading:
-        return serviceHeading(yaw, sequence);
+        // 第二轮原料区到站后也校正直行造成的残余角度，再允许机械臂作业。
+        return serviceHeading(yaw, sequence, true);
     case Phase::Dispatch:
         break;
     }

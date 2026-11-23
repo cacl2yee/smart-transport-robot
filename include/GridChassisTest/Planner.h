@@ -233,7 +233,48 @@ constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path)
     return true;
 }
 
-constexpr bool planMission(const Map &map, Cell start, Mission &mission)
+constexpr bool planSingleTurn(const Map &map, RouteNode from, RouteNode to, Path &path)
+{
+    path.count = 0;
+    if (!validNode(from) || !validNode(to)) return false;
+    const Facing entryFacing = facingOf(from), exitFacing = facingOf(to);
+    const bool horizontalFirst = directionOf(entryFacing).x != 0;
+    if (horizontalFirst == (directionOf(exitFacing).x != 0)) return false;
+
+    const Point start = routePositionOf(from), goal = routePositionOf(to);
+    const Point nominalCorner = horizontalFirst ? Point{goal.x, start.y} : Point{start.x, goal.y};
+    int bestTrim = 2 * MAX_LATERAL_TRIM_MM + 1;
+    for (int x = 0; x < ROUTE_X.count; ++x)
+    {
+        const int offsetX = ROUTE_X.values[x] - nominalCorner.x;
+        const int trimX = offsetX < 0 ? -offsetX : offsetX;
+        if (trimX > MAX_LATERAL_TRIM_MM) continue;
+        for (int y = 0; y < ROUTE_Y.count; ++y)
+        {
+            const int offsetY = ROUTE_Y.values[y] - nominalCorner.y;
+            const int trimY = offsetY < 0 ? -offsetY : offsetY;
+            if (trimY > MAX_LATERAL_TRIM_MM || trimX + trimY >= bestTrim) continue;
+
+            const RouteNode entry = routeNodeAt(x, y, entryFacing), exit = routeNodeAt(x, y, exitFacing);
+            if ((from != entry && !travelAllowed(travelBetween(from, entry))) ||
+                (exit != to && !travelAllowed(travelBetween(exit, to)))) continue;
+            const Point corner = routePositionOf(entry);
+            if (!map.turnClearAt(corner) || !map.sweptTranslationClear(start, corner) ||
+                !map.sweptTranslationClear(corner, goal)) continue;
+
+            path.count = 0;
+            path.nodes[path.count++] = from;
+            if (entry != from) path.nodes[path.count++] = entry;
+            path.nodes[path.count++] = exit;
+            if (to != exit) path.nodes[path.count++] = to;
+            bestTrim = trimX + trimY;
+            if (bestTrim == 0) return true;
+        }
+    }
+    return path.count != 0;
+}
+
+constexpr bool planMission(const Map &map, Cell start, Mission &mission, std::size_t singleTurnLeg = LEG_COUNT)
 {
     if (start != START_1 && start != START_2) return false;
     const Cell handoff = parkingHandoff(start);
@@ -245,7 +286,9 @@ constexpr bool planMission(const Map &map, Cell start, Mission &mission)
         const Stop &stop = WORK_STOPS[i];
         if (!map.turnClearAt(stop.position)) return false;
         const RouteNode goal = nodeAtPosition(stop.position, stop.facing);
-        if (!plan(map, current, goal, mission.legs[i])) return false;
+        const bool planned = i == singleTurnLeg ? planSingleTurn(map, current, goal, mission.legs[i])
+                                                 : plan(map, current, goal, mission.legs[i]);
+        if (!planned) return false;
         current = goal;
     }
     return plan(map, current, origin, mission.legs[WORK_STOP_COUNT]);

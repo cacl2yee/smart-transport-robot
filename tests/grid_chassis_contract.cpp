@@ -49,6 +49,32 @@ constexpr bool lateralTrimUsesBoundedTravel()
 }
 static_assert(lateralTrimUsesBoundedTravel(), "Lateral corrections must respect distance and clearance limits");
 
+constexpr bool singleTurnPath(const Path &path)
+{
+    return path.count == 4 && travelAllowed(travelBetween(path.nodes[0], path.nodes[1])) &&
+           routeLocationOf(path.nodes[1]) == routeLocationOf(path.nodes[2]) &&
+           facingOf(path.nodes[1]) != facingOf(path.nodes[2]) &&
+           travelAllowed(travelBetween(path.nodes[2], path.nodes[3]));
+}
+
+constexpr bool secondRawLegCanTrimAroundCorner()
+{
+    const auto from = nodeAtPosition(TEMPORARY_STOP.position, TEMPORARY_STOP.facing);
+    const auto to = nodeAtPosition(RAW_STOP.position, RAW_STOP.facing);
+    const Point corner{TEMPORARY_STOP.position.x, RAW_STOP.position.y};
+    const Obstacle edge{{corner.x - 245, corner.y}, 24};
+    const Map restricted{&edge, 1};
+    Path path;
+    if (restricted.turnClearAt(corner) || !planSingleTurn(restricted, from, to, path) ||
+        !singleTurnPath(path) || travelBetween(path.nodes[2], to).leftMm == 0) return false;
+    const auto aligned = nodeAtPosition(corner, TEMPORARY_STOP.facing);
+    if (!planSingleTurn(Map{}, aligned, to, path) || path.count != 3 ||
+        routeLocationOf(path.nodes[0]) != routeLocationOf(path.nodes[1])) return false;
+    const auto blocked = makeObstacles(std::array<ObstacleId, 1>{16});
+    return !planSingleTurn({blocked.data(), blocked.size()}, from, to, path) && path.count == 0;
+}
+static_assert(secondRawLegCanTrimAroundCorner(), "Use lateral correction to retain one turn, and reject a blocked one-turn route");
+
 constexpr Mission demonstration(Cell start)
 {
     Mission mission;
@@ -176,6 +202,7 @@ constexpr bool gridRobotMission(uint8_t zone)
     const Cell start = startCellForZone(zone);
     return obstacles.count == 2 && !map.translationClearBetween(RAW_STOP.position, COARSE_STOP.position) &&
            GridRobot::planMission(map, start, mission) && safeMission(mission, start, map) &&
+           singleTurnPath(mission.legs[GridRobot::SECOND_RAW_LEG]) &&
            completesBothRounds(mission, start);
 }
 static_assert(gridRobotMission(1) && gridRobotMission(2),

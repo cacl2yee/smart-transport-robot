@@ -19,12 +19,12 @@ public:
     Progress service(float yaw, uint32_t sequence, float &x, float &y);
 
 private:
-    enum class Phase { Dispatch, DepartureShift, Drive, Turn, StopHeading, ParkingShift };
+    enum class Phase { Dispatch, DepartureShift, Drive, DepartureHeading, Turn, StopHeading, ParkingShift };
 
     void recordPosition(GridChassisTest::Point point, float &x, float &y);
     void shiftAtParking(bool departing);
     void beginHeading(GridChassisTest::Facing facing, uint32_t sequence, Phase phase);
-    Progress serviceHeading(float yaw, uint32_t sequence);
+    Progress serviceHeading(float yaw, uint32_t sequence, bool allowCorrection);
 
     Chassis &chassis_;
     GridChassisTest::Mission mission_;
