@@ -13,7 +13,7 @@ constexpr uint8_t MAX_COLOR = 6;
 constexpr float CLOCKWISE_STEP_DEG = 120.0f;
 constexpr float OBSERVE_CENTER_RADIUS_PX = 28.0f;
 constexpr uint16_t COLOR_CONFIRM_FRAMES = 3;
-constexpr uint32_t COLOR_CONFIRM_MS = 60;
+constexpr uint32_t COLOR_CONFIRM_MS = 30;
 constexpr uint32_t MAX_FRAME_GAP_MS = 150;
 
 constexpr char DISPLAY_COMPONENT[] = "run.t3"; // 现有二维码文本框，无需新建屏幕控件

@@ -70,6 +70,9 @@ public:
     {
         if (!Config::ENABLED) return false;
         observedSite_ = Site::Anchor;
+        // 首次锁定时以当前实测颜色对齐已经学到的顺序，保留其他工位的颜色。
+        if (!state_.referenceValid && siteForColor(color) != Site::Unknown)
+            while (state_.current.color != color) rotateClockwise();
         state_.referenceValid = true;
         state_.referenceM5TenthDeg = m5TenthDeg;
         state_.referenceM6TenthMm = m6TenthMm;
@@ -78,7 +81,7 @@ public:
     }
     constexpr bool observe(uint8_t color, int dx, int dy, uint32_t now)
     {
-        if (!Config::ENABLED || !state_.referenceValid || !validColor(color) ||
+        if (!Config::ENABLED || !validColor(color) ||
             static_cast<float>(dx) * dx + static_cast<float>(dy) * dy >
                 Config::OBSERVE_CENTER_RADIUS_PX * Config::OBSERVE_CENTER_RADIUS_PX)
         { resetCandidate(); return false; }

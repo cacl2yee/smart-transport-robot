@@ -15,7 +15,8 @@ constexpr bool confirm(MemoryType &memory, uint8_t color, uint32_t at)
 constexpr bool clockwiseMemory()
 {
     Memory memory; memory.reset(colors);
-    if (confirm(memory, 3, 100) || memory.snapshot().referenceValid) return false;
+    if (!confirm(memory, 3, 100) || memory.snapshot().referenceValid ||
+        !positions(memory.snapshot(), 0, 3, 0)) return false;
     memory.fixReference(3, 123, 30);
     if (!positions(memory.snapshot(), 0, 3, 0) || memory.snapshot().referenceM5TenthDeg != 123 ||
         memory.snapshot().referenceM6TenthMm != 30) return false;
@@ -26,7 +27,24 @@ constexpr bool clockwiseMemory()
     const auto revision = memory.snapshot().revision;
     return !confirm(memory, 3, 2000) && memory.snapshot().revision == revision;
 }
-static_assert(clockwiseMemory(), "Reference first, advance clockwise once per new color, infer the third and wrap cyclically");
+static_assert(clockwiseMemory(), "Learn before fixing the reference, advance once per new color and infer the third");
+
+constexpr bool earlyMemorySurvivesReferenceLock()
+{
+    PickupMemory memory; memory.reset(colors);
+    if (!confirm(memory, 3, 100) || !confirm(memory, 2, 200) ||
+        !positions(memory.snapshot(), 3, 2, 4) || !memory.snapshot().next.inferred ||
+        memory.snapshot().referenceValid || memory.beginPickup()) return false;
+
+    // 相机固定坐标时又看到蓝色，即使中间漏掉一色，也保留已学到的三色顺序。
+    if (!memory.fixReference(3, 123, 30) || !memory.snapshot().referenceValid ||
+        !positions(memory.snapshot(), 4, 3, 2) || !memory.snapshot().previous.inferred ||
+        memory.siteForColor(3) != Site::Anchor) return false;
+    if (!memory.beginPickup() || memory.confirmColor(3) || !positions(memory.snapshot(), 4, 3, 2)) return false;
+    return memory.markPicked(3, 1) && positions(memory.snapshot(), 3, 2, 4) &&
+        memory.snapshot().previous.picked && !memory.pickupPending();
+}
+static_assert(earlyMemorySurvivesReferenceLock(), "Fixing the first pose aligns the learned order and keeps pickup transactional");
 
 constexpr bool pickupDoesNotWaitForMemory()
 {
