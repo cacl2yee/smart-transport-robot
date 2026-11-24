@@ -104,7 +104,6 @@ constexpr uint32_t PICK_HEIGHT_STABLE_MS = 100;
 constexpr uint32_t PICKUP_FRAME_WAIT_MS = 200;
 constexpr float HIGH_POSITION_Y_OFFSET_MM = 10.0f;
 constexpr float VISION_X_GAIN = 1.0f;
-constexpr float VISION_Y_GAIN = 2.0f;
 constexpr int8_t BASE_DIRECTION_SIGN = 1;
 constexpr int8_t HORIZONTAL_DIRECTION_SIGN = -1;
 constexpr uint32_t VISION_SETTLE_MS = 80;
@@ -112,7 +111,6 @@ constexpr uint32_t MATERIAL_SEARCH_TIMEOUT_MS = 0; // 0=原料区识别/抓取�
 constexpr float REFERENCE_CENTER_RADIUS_PX = 15.0f;
 constexpr float REFERENCE_STABILITY_DELTA_PX = 4.0f;
 constexpr float REFERENCE_DISTANT_RADIUS_PX = 17.0f;
-constexpr uint32_t REFERENCE_DISTANT_REFRESH_MS = 700;
 constexpr float PICK_COLOR_CENTER_RADIUS_PX = 28.0f;
 constexpr uint32_t REFERENCE_STABLE_TIME_MS = 90;
 constexpr uint32_t REFERENCE_FRAME_GAP_MS = 150;

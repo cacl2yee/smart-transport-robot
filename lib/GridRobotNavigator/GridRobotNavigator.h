@@ -26,13 +26,14 @@ private:
     void shiftAtParking(bool departing);
     void drive(GridChassisTest::Travel travel, GridChassisTest::Facing facing);
     void beginHeading(GridChassisTest::Facing facing, uint32_t sequence, Phase phase, float plannedTurn = 0.0f);
-    Progress serviceHeading(float yaw, uint32_t sequence, bool allowCorrection);
+    Progress serviceHeading(float yaw, uint32_t sequence, float correctionLimitRad = GridChassisTest::PI_RAD);
 
     Chassis &chassis_;
     GridChassisTest::Mission mission_;
     GridChassisTest::Cell parking_ = GridChassisTest::NO_CELL;
     float qrStartX_ = 0, qrStartY_ = 0;
-    bool qrDepartureReplanned_ = false, qrStartTurnClear_ = false;
+    bool qrDepartureReplanned_ = false;
+    float qrStartCorrectionLimitRad_ = 0;
     std::size_t leg_ = 0, pathIndex_ = 0;
     Phase phase_ = Phase::Dispatch;
     GridChassisTest::HeadingArrival headingArrival_;

@@ -90,19 +90,25 @@ void focusRawMaterialSite(RawMaterialMemory::Site site)
 }
 
 RawMaterialChassisAssist::Decision correctRawM6Inward(RawMaterialChassisAssist::InwardCorrection &correction,
+                                                     RawMaterialPositioning::CorrectionInterval &interval,
+                                                     const RawMaterialPositionConfig::M6Vision &vision,
                                                      uint8_t color, uint8_t expected, int dy, int8_t m6Sign)
 {
     const int signedOutwardPx = dy * m6Sign;
+    const uint32_t now = millis();
     const auto decision = correction.observe(color, expected, signedOutwardPx, rawChassisAssist.distance(),
-        horizontalCommandPosition, Config::HORIZONTAL_MIN_POSITION, millis());
+        horizontalCommandPosition, Config::HORIZONTAL_MIN_POSITION, now);
     if (decision == RawMaterialChassisAssist::Decision::Move)
     {
+        if (!interval.ready(now, vision.correctionIntervalMs))
+            return RawMaterialChassisAssist::Decision::Confirming;
         const float before = horizontalCommandPosition;
         const float target = correction.target(before, Config::HORIZONTAL_MIN_POSITION,
-                                                signedOutwardPx, updateVisionScale(0.0f));
+                                                signedOutwardPx, updateVisionScale(0.0f), vision.gain);
         Serial.print("RAW M6 INWARD before/target(0.1mm)="); Serial.print(before);
         Serial.print('/'); Serial.println(target);
         moveHorizontal(target);
+        interval.completed(millis());
         correction.applied(before, horizontalCommandPosition);
         rawChassisAssist.resetGate();
         camera.discard();
@@ -117,7 +123,7 @@ void correctRawNeighbor(int dx, int dy, const RawMaterialPositionConfig::Vision 
     const bool inwardAfterApproach = RawMaterialChassisAssistConfig::M6_INWARD_ENABLED &&
         rawChassisAssist.distance() > 0 && dy * vision.m6Sign < 0;
     const float rawM6 = horizontalCommandPosition +
-        (inwardAfterApproach ? 0.0f : dy * scale * 10.0f * vision.yGain * vision.m6Sign);
+        (inwardAfterApproach ? 0.0f : dy * scale * 10.0f * vision.m6.gain * vision.m6Sign);
     m6AtMaximum = rawM6 >= Config::HORIZONTAL_MAX_POSITION;
     const float m6 = m6AtMaximum ? Config::HORIZONTAL_MAX_POSITION :
         std::clamp(rawM6, Config::HORIZONTAL_MIN_POSITION, Config::HORIZONTAL_MAX_POSITION);
@@ -196,8 +202,7 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
     RawMaterialPositioning::LockGate lockGate;
     const auto &vision = settings->vision;
     const uint32_t started = millis();
-    uint32_t lastCorrection = 0;
-    bool corrected = false;
+    RawMaterialPositioning::CorrectionInterval m6Correction;
     bool assistLimitLogged = false;
     bool poseLocked = target.locked;
     uint8_t geometryColor = 0;
@@ -245,7 +250,7 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
         const int dx = frame.dx - vision.centerXOffsetPx;
         const int dy = frame.dy - vision.centerYOffsetPx;
         const auto inward = repeating || (poseLocked && waitingForTarget) ? RawMaterialChassisAssist::Decision::None :
-            correctRawM6Inward(inwardCorrection, frame.color, aimColor, dy, vision.m6Sign);
+            correctRawM6Inward(inwardCorrection, m6Correction, vision.m6, frame.color, aimColor, dy, vision.m6Sign);
         if (inward != RawMaterialChassisAssist::Decision::None)
         {
             lockGate.reset();
@@ -322,10 +327,10 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
             return RawNeighborResult::Ready;
         }
         if (!RawMaterialPositioning::centered(dx, dy, vision.lockRadiusPx, ignoreY) &&
-            (!corrected || millis() - lastCorrection >= vision.correctionIntervalMs))
+            m6Correction.ready(millis(), vision.m6.correctionIntervalMs))
         {
             correctRawNeighbor(dx, dy, vision, m6AtMaximum);
-            lastCorrection = millis(); corrected = true;
+            m6Correction.completed(millis());
             lockGate.reset(); camera.discard();
             noColorSearch.reset(millis());
         }

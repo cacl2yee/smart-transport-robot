@@ -107,10 +107,10 @@ public:
         return retractedMm_ < Config::M6_INWARD_MAX_TOTAL_MM && m6Position > m6Minimum
             ? Decision::Move : Decision::Exhausted;
     }
-    constexpr float target(float m6Position, float m6Minimum, int signedOutwardPx, float scaleMmPerPx) const
+    constexpr float target(float m6Position, float m6Minimum, int signedOutwardPx, float scaleMmPerPx, float gain) const
     {
         if (signedOutwardPx >= -Config::M6_INWARD_ERROR_PX || scaleMmPerPx <= 0) return m6Position;
-        const float desired = (-signedOutwardPx - Config::M6_INWARD_ERROR_PX) * scaleMmPerPx * Config::M6_INWARD_GAIN;
+        const float desired = (-signedOutwardPx - Config::M6_INWARD_ERROR_PX) * scaleMmPerPx * gain;
         const float step = std::min(std::clamp(desired, Config::M6_INWARD_MIN_STEP_MM, Config::M6_INWARD_MAX_STEP_MM),
                                     Config::M6_INWARD_MAX_TOTAL_MM - retractedMm_);
         return std::max(m6Minimum, m6Position - std::max(step, 0.0f) * 10.0f);

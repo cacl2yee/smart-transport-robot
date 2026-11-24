@@ -19,11 +19,19 @@ M5单位为 **0.1°**，M6单位为 **0.1mm**，可填正数或负数。例如M5
 
 ## 独立识别参数
 
-下面各项在 `Previous` 和 `Next` 中各有一份，可以分别调整。原固定点继续使用 `ArmActionConfig.h::RawPick` 参数。
+`include/RawMaterialPositionConfig.h` 的三个工位各自设置 `M6_VISION_GAIN` 和 `M6_CORRECTION_INTERVAL_MS`。间隔从上一轮修正动作结束后算起，单位为毫秒。常规对准与底盘靠近后的 M6 回收共用本工位的系数和计时。
+
+| 工位 | 参数组 | M6 增益 | 修正间隔 |
+|---|---|---|---|
+| 现在位 | `Anchor` | 2.0 | 0 ms |
+| 上一个位 | `Previous` | 2.0 | 650 ms |
+| 下一个位 | `Next` | 2.0 | 700 ms |
+
+现在位首次定位时，远距离跟随还需满足独立的 `Anchor::M6_DISTANT_CORRECTION_INTERVAL_MS`，当前为 700 ms。下面各项在 `Previous` 和 `Next` 中各有一份。现在位的 M5 和识别范围继续使用 `ArmActionConfig.h::RawPick`。
 
 | 参数 | 默认值 | 作用 |
 |---|---|---|
-| `VISION_X_GAIN` / `VISION_Y_GAIN` | 1 / 2 | 邻位识别X/Y修正增益 |
+| `VISION_X_GAIN` | 1 | 邻位 M5 的 X 向视觉修正增益 |
 | `M5_VISION_SIGN` / `M6_VISION_SIGN` | +1 / -1 | 两轴视觉修正方向 |
 | `CENTER_X_OFFSET_PX` / `CENTER_Y_OFFSET_PX` | 0 / 0 | 独立图像目标中心补偿 |
 | `LOCK_CENTER_RADIUS_PX` | 15px | 首次确定邻位坐标的中心范围 |
@@ -31,7 +39,6 @@ M5单位为 **0.1°**，M6单位为 **0.1mm**，可填正数或负数。例如M5
 | `LOCK_CONFIRM_FRAMES` | 3 | 锁定坐标需要的连续目标色帧数 |
 | `LOCK_STABLE_MS` | 90ms | 锁定坐标需要的最短稳定时间 |
 | `FRAME_GAP_MS` | 150ms | 超过则重新累计稳定帧 |
-| `CORRECTION_INTERVAL_MS` | 700ms | 首次锁定前两次视觉修正的最短间隔 |
 | `VISION_SETTLE_MS` | 80ms | 视觉修正后的等待时间，沿用原动作时间系数 |
 | `PICK_CENTER_RADIUS_PX` | 28px | 重返已锁定位置时接受目标色的范围 |
 | `SEARCH_TIMEOUT_MS` | 0 | 不限时等待邻位识别，0表示不超时 |
@@ -154,7 +161,6 @@ M6使用上限由 `RawMaterialPositionConfig.h::M6_MAX_POSITION_TENTH_MM` 的当
 | `NO_COLOR_WAIT_MS` | 500 | 连续无颜色多久后靠近，移动后重新计时 |
 | `M6_INWARD_ENABLED` | true | 底盘靠近后允许M6反向微调 |
 | `M6_INWARD_ERROR_PX` | 15 | 触发伸过头回收的反向像素阈值 |
-| `M6_INWARD_GAIN` | 0.5 | 反向相机误差换算回收量的独立增益 |
 | `M6_INWARD_MIN_STEP_MM` / `M6_INWARD_MAX_STEP_MM` | 1 / 5 | 单次M6回收量范围 |
 | `M6_INWARD_MAX_TOTAL_MM` | 20 | 同一次位置识别累计最多回收量 |
 | `M6_INWARD_CONFIRM_FRAMES` / `M6_INWARD_CONFIRM_MS` | 3 / 90 | 目标色及反向误差确认门槛 |

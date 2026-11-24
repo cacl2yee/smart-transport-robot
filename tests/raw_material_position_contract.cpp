@@ -2,6 +2,16 @@
 using namespace RawMaterialPositioning;
 
 constexpr Limits limits{-1800, 3450, -60, Config::M6_MAX_POSITION_TENTH_MM};
+
+constexpr bool m6CorrectionIntervalAfterMotion()
+{
+    CorrectionInterval original, nextVisit;
+    if (!original.ready(0, 700)) return false;
+    original.completed(UINT32_MAX - 49);
+    return !original.ready(49, 100) && original.ready(50, 100) && original.ready(49, 0) &&
+           nextVisit.ready(49, 700);
+}
+static_assert(m6CorrectionIntervalAfterMotion(), "M6 interval starts at motion completion and does not carry into another site visit");
 constexpr bool fixedPositions()
 {
     Positions positions;

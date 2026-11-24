@@ -928,6 +928,7 @@ void beginStraightDepartureToNextPoint()
 
 #ifdef ROBOT_GRID_CHASSIS
     ++routeIndex;
+    stateTime = millis();
     moveState = MOVE_COMMAND;
 #else
     const CAR_GOAL_POINT &nextTarget = routeTargetAt(routeIndex + 1);
@@ -1104,7 +1105,7 @@ void RobotApp_Loop()
 #ifdef ROBOT_GRID_CHASSIS
     updateImu();
     const bool gridMotionActive =
-        moveState == MOVE_COMMAND || moveState == MOVE_WAIT ||
+        moveState == MOVE_WAIT ||
         moveState == QR_CENTER_SEARCH_COMMAND || moveState == QR_CENTER_SEARCH_WAIT;
     if (gridMotionActive && !gridImuFresh()) stopGridChassis("IMU_FRAME_TIMEOUT");
 #endif
@@ -1184,6 +1185,7 @@ void RobotApp_Loop()
             CurrentYaw = 0.0f;
             Serial_TJCHMI.print("t1.txt=\"RUN\"\xff\xff\xff");
             if (REQUIRE_QR_RESULT) beginQrDepartureScan();
+            stateTime = millis();
             moveState = MOVE_COMMAND;
         }
         else if (millis() - stateTime >= GridChassisTest::Config::IMU_START_TIMEOUT_MS)
@@ -1201,6 +1203,13 @@ void RobotApp_Loop()
 
 #ifdef ROBOT_GRID_CHASSIS
     case MOVE_COMMAND:
+        // 功能区作业会阻塞主循环，离站前在车轮静止时等陀螺仪恢复新帧。
+        if (!gridImuFresh())
+        {
+            if (millis() - stateTime >= GridChassisTest::Config::IMU_START_TIMEOUT_MS)
+                stopGridChassis("IMU_DEPARTURE_TIMEOUT");
+            break;
+        }
         if (gridNavigator.startLeg(routeIndex, Current_X, Current_Y, imuSampleSequence))
             moveState = MOVE_WAIT;
         else
