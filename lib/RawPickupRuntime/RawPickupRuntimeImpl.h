@@ -341,7 +341,7 @@ void beginRawMaterialMemory(const uint8_t colors[3])
 void observeRawMaterialMemory(const VisionFrame &frame)
 {
     if (rawMaterialTracker.active()) return; // 完整三色的实时变换只写独立推算区。
-    if (pickupReferenceValid && rawMaterialMemory.observe(frame.color, frame.dx, frame.dy, millis()))
+    if (rawMaterialMemory.observe(frame.color, frame.dx, frame.dy, millis()))
         publishRawMaterialMemory();
 }
 
