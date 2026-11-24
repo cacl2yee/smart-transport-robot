@@ -34,6 +34,7 @@ bool Navigator::replanQrDeparture(const Grid::Map &map, float x, float y)
     };
     const auto lower = scanPoint(static_cast<int>(floorf(coordinate)));
     const auto upper = scanPoint(static_cast<int>(ceilf(coordinate)));
+    const auto half = Grid::bodyHalfExtents(qr.facing);
     const auto &axis = horizontal ? Grid::ROUTE_X : Grid::ROUTE_Y;
     int next = 0;
     while (next < axis.count && axis.values[next] < coordinate) ++next;
@@ -47,7 +48,7 @@ bool Navigator::replanQrDeparture(const Grid::Map &map, float x, float y)
     {
         if (index < 0 || index >= axis.count) continue;
         const auto join = scanPoint(axis.values[index]);
-        if (!map.translationClearBetween(lower, join) || !map.translationClearBetween(upper, join)) continue;
+        if (!map.translationClearBetween(lower, join, half) || !map.translationClearBetween(upper, join, half)) continue;
         if (!Grid::plan(map, Grid::nodeAtPosition(join, qr.facing), target, candidate)) continue;
 
         float distance = fabsf(axis.values[index] - coordinate);

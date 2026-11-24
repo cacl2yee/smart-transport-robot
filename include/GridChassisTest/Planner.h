@@ -131,7 +131,8 @@ constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path)
     path.count = 0;
     if (!validNode(from) || !validNode(to)) return false;
     const Point start = routePositionOf(from), goal = routePositionOf(to);
-    if (!map.translationClearBetween(start, start) || !map.translationClearBetween(goal, goal)) return false;
+    if (!map.translationClearBetween(start, start, bodyHalfExtents(facingOf(from))) ||
+        !map.translationClearBetween(goal, goal, bodyHalfExtents(facingOf(to)))) return false;
 
     std::array<RouteNode, ROUTE_NODE_COUNT + 1> parent{};
     std::array<RouteNode, ROUTE_NODE_COUNT> queue{};
@@ -147,11 +148,12 @@ constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path)
         const Point position = routePositionOf(current);
         const Facing facing = facingOf(current);
         const Point direction = directionOf(facing);
+        const Point half = bodyHalfExtents(facing);
         const int location = routeLocationOf(current);
         const int column = location % ROUTE_X.count, row = location / ROUTE_X.count;
         const auto enqueueTravel = [&](RouteNode next)
         {
-            if (next == 0 || parent[next] != 0 || !map.sweptTranslationClear(position, routePositionOf(next))) return;
+            if (next == 0 || parent[next] != 0 || !map.sweptTranslationClear(position, routePositionOf(next), half)) return;
             parent[next] = current;
             queue[count++] = next;
         };
@@ -227,7 +229,7 @@ constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path)
             // 把修正并入同向直行段前，再检查整段新扫掠范围。
             if (before.forwardMm * after.forwardMm > 0 && ((before.leftMm == 0) != (after.leftMm == 0)) &&
                 travelAllowed(travelBetween(start, next)) &&
-                map.sweptTranslationClear(routePositionOf(start), routePositionOf(next)))
+                map.sweptTranslationClear(routePositionOf(start), routePositionOf(next), bodyHalfExtents(facingOf(start))))
             {
                 path.nodes[kept - 1] = next;
                 continue;
@@ -244,6 +246,7 @@ constexpr bool planSingleTurn(const Map &map, RouteNode from, RouteNode to, Path
     path.count = 0;
     if (!validNode(from) || !validNode(to)) return false;
     const Facing entryFacing = facingOf(from), exitFacing = facingOf(to);
+    const Point entryHalf = bodyHalfExtents(entryFacing), exitHalf = bodyHalfExtents(exitFacing);
     const bool horizontalFirst = directionOf(entryFacing).x != 0;
     if (horizontalFirst == (directionOf(exitFacing).x != 0)) return false;
 
@@ -265,8 +268,8 @@ constexpr bool planSingleTurn(const Map &map, RouteNode from, RouteNode to, Path
             if ((from != entry && !travelAllowed(travelBetween(from, entry))) ||
                 (exit != to && !travelAllowed(travelBetween(exit, to)))) continue;
             const Point corner = routePositionOf(entry);
-            if (!map.turnClearAt(corner) || !map.sweptTranslationClear(start, corner) ||
-                !map.sweptTranslationClear(corner, goal)) continue;
+            if (!map.turnClearAt(corner) || !map.sweptTranslationClear(start, corner, entryHalf) ||
+                !map.sweptTranslationClear(corner, goal, exitHalf)) continue;
 
             path.count = 0;
             path.nodes[path.count++] = from;
@@ -282,7 +285,8 @@ constexpr bool planSingleTurn(const Map &map, RouteNode from, RouteNode to, Path
 
 constexpr bool qrApproachClear(const Map &map, Point from, Point to)
 {
-    if (map.sweptTranslationClear(from, to)) return true;
+    const Point half = bodyHalfExtents(START_FACING);
+    if (map.sweptTranslationClear(from, to, half)) return true;
     if (from.x == to.x || from.y == to.y || !validCell(cellContaining(from)) || !validCell(cellContaining(to)))
         return false;
 
@@ -296,7 +300,7 @@ constexpr bool qrApproachClear(const Map &map, Point from, Point to)
         const Point lower{(x0 < x1 ? x0 : x1) / pieces, (y0 < y1 ? y0 : y1) / pieces};
         const Point upper{((x0 > x1 ? x0 : x1) + pieces - 1) / pieces,
                           ((y0 > y1 ? y0 : y1) + pieces - 1) / pieces};
-        if (!map.sweptTranslationClear(lower, upper)) return false;
+        if (!map.sweptTranslationClear(lower, upper, half)) return false;
     }
     return true;
 }
@@ -308,7 +312,8 @@ constexpr bool chooseQrLane(const Map &map, Point parking, Point &departure, int
     const auto tryLane = [&](int x) {
         const Point candidate{x, parking.y};
         if (x > parking.x || !travelAllowed(travelBetween(candidate, qr, START_FACING)) ||
-            !map.translationClearBetween(parking, candidate) || !qrApproachClear(map, candidate, qr)) return false;
+            !map.translationClearBetween(parking, candidate, bodyHalfExtents(START_FACING)) ||
+            !qrApproachClear(map, candidate, qr)) return false;
         departure = candidate;
         return true;
     };
@@ -332,7 +337,7 @@ constexpr bool planMission(const Map &map, Cell start, Mission &mission, std::si
 {
     if (start != START_1 && start != START_2) return false;
     const Cell handoff = parkingHandoff(start);
-    if (!map.translationClear(start, handoff)) return false;
+    if (!map.translationClear(start, handoff, bodyHalfExtents(START_FACING))) return false;
     const RouteNode origin = nodeAt(handoff, START_FACING);
     mission.departure = positionOf(handoff);
     mission.directQrApproach = preferDirectQr &&

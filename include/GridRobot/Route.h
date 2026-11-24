@@ -22,9 +22,11 @@ constexpr bool workMovementsClear(const GridChassisTest::Map &map)
     const int qrDx = direction.x * QR_SEARCH_DISTANCE_MM;
     const int qrDy = direction.y * QR_SEARCH_DISTANCE_MM;
     const Point raw = RAW_STOP.position;
-    return map.translationClearBetween({qr.x - qrDx, qr.y - qrDy}, {qr.x + qrDx, qr.y + qrDy}) &&
+    return map.translationClearBetween({qr.x - qrDx, qr.y - qrDy}, {qr.x + qrDx, qr.y + qrDy},
+                                       bodyHalfExtents(QR_STOP.facing)) &&
            map.translationClearBetween(raw, {raw.x + RAW_APPROACH_DIRECTION_X * RAW_APPROACH_LIMIT_MM,
-                                             raw.y + RAW_APPROACH_DIRECTION_Y * RAW_APPROACH_LIMIT_MM});
+                                             raw.y + RAW_APPROACH_DIRECTION_Y * RAW_APPROACH_LIMIT_MM},
+                                       bodyHalfExtents(RAW_STOP.facing));
 }
 
 constexpr bool planMission(const GridChassisTest::Map &map, GridChassisTest::Cell start,
