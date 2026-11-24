@@ -138,14 +138,14 @@ constexpr uint32_t M7_SETTLE_MS = 300;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 340.0f;
+constexpr float M7_POSITION_TENTH_MM = 370.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 20000;
-constexpr uint16_t M7_DOWN_ACCELERATION = 100;
+constexpr uint16_t M7_DOWN_ACCELERATION = 255;
 constexpr uint16_t ID5_SPEED = 400;
 constexpr int GRIPPER_RELEASE_ANGLE_DEG = -50;
 constexpr uint16_t GRIPPER_RELEASE_TIME_MS = 200; // 乘时间系数
 constexpr uint16_t GRIPPER_RELEASE_POWER_MW = 400;
-constexpr uint32_t BEFORE_RELEASE_MS = 40; // 不乘时间系数
+constexpr uint32_t BEFORE_RELEASE_MS = 60; // 不乘时间系数
 constexpr uint32_t AFTER_RELEASE_MS = 300;
 constexpr uint32_t POST_PICK_HIGH_HOLD_MS = 100;
 // 三个槽位按1/2/3号排列；取盘与两条入盘路径各自独立。
@@ -338,14 +338,14 @@ constexpr uint32_t M7_SETTLE_MS = 500;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 345.0f;
+constexpr float M7_POSITION_TENTH_MM = 370.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 20000;
-constexpr uint16_t M7_DOWN_ACCELERATION = 100;
+constexpr uint16_t M7_DOWN_ACCELERATION = 255;
 constexpr uint16_t ID5_SPEED = 400;
 constexpr int GRIPPER_RELEASE_ANGLE_DEG = -42;
 constexpr uint16_t GRIPPER_RELEASE_TIME_MS = 300; // 乘时间系数
 constexpr uint16_t GRIPPER_RELEASE_POWER_MW = 400;
-constexpr uint32_t BEFORE_RELEASE_MS = 40; // 不乘时间系数
+constexpr uint32_t BEFORE_RELEASE_MS = 60; // 不乘时间系数
 constexpr uint32_t AFTER_RELEASE_MS = 200;
 // 三个槽位按1/2/3号排列；取盘与两条入盘路径各自独立。
 constexpr float ID5_SLOT_ANGLES_DEG[3] = {-79.0f, -5.0f, 78.0f};

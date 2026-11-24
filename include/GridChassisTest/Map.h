@@ -139,7 +139,7 @@ constexpr Point bodyHalfExtents(Facing facing)
 }
 
 constexpr Point START_1_POSITION{2250, 2250};
-constexpr Point START_2_POSITION{2250, 150};
+constexpr Point START_2_POSITION{2250, 120};
 constexpr Cell START_1 = cellContaining(START_1_POSITION);
 constexpr Cell START_2 = cellContaining(START_2_POSITION);
 constexpr Cell startCellForZone(uint8_t zone)
@@ -154,8 +154,8 @@ constexpr int PARKING_SIDE_SHIFT_MM = 120;
 static_assert(PARKING_SIDE_SHIFT_MM > 0, "Parking shift must move toward the inner lane");
 
 constexpr Point QR_POSITION{2030, 1170};
-constexpr Point RAW_POSITION{1230, 2135};
-constexpr Point COARSE_POSITION{1200, 390};
+constexpr Point RAW_POSITION{1190, 2125};
+constexpr Point COARSE_POSITION{1190, 390};
 constexpr Point TEMPORARY_POSITION{360, 1245};
 
 constexpr Point shiftedParkingPosition(Point parking)

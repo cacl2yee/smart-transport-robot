@@ -31,7 +31,7 @@ constexpr uint32_t DIGIT_SEARCH_M6_INTERVAL_MS = 1000;
 // 作用：每次超时后，M6交替向外伸出、向内收回的相对距离。
 // 单位：0.1 mm；50表示5 mm。增大会扩大搜索范围，但也增大机械干涉风险。
 // 实际目标始终受M6软件正负限位约束；已验证初始值：50。
-constexpr float DIGIT_SEARCH_M6_STEP_TENTH_MM = 290.0f;
+constexpr float DIGIT_SEARCH_M6_STEP_TENTH_MM = 330.0f;
 
 // 与App_Vision保持一致的补光灯协议。只定义协议，不修改相机工程。
 constexpr uint8_t FILL_LIGHT_HEADER = 0xA5;
