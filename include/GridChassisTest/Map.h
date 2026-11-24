@@ -102,14 +102,26 @@ constexpr Box NO_DRIVE_AREAS[] = {
 };
 constexpr Box PARKING_ZONES[] = {{2100, 2100, 2400, 2400}, {2100, 0, 2400, 300}};
 
-// 按 300×300mm 车体轮廓建模。转向使用外接圆。
-constexpr int BODY_HALF_MM = 150;
+// 车身坐标 X 向前、Y 向左，长宽单位为 mm。
+constexpr int BODY_LENGTH_MM = 300;
+constexpr int BODY_WIDTH_MM = 250;
+constexpr int BODY_HALF_LENGTH_MM = (BODY_LENGTH_MM + 1) / 2;
+constexpr int BODY_HALF_WIDTH_MM = (BODY_WIDTH_MM + 1) / 2;
+constexpr int BODY_MAX_HALF_MM = BODY_HALF_LENGTH_MM > BODY_HALF_WIDTH_MM ? BODY_HALF_LENGTH_MM : BODY_HALF_WIDTH_MM;
 constexpr int CLEARANCE_MM = 10;
-constexpr int TURN_RADIUS_TENTH_MM = 2222; // 车体外接圆加余量，向上取到 0.1 mm。
+static_assert(BODY_LENGTH_MM > 0 && BODY_LENGTH_MM <= FIELD_MM &&
+              BODY_WIDTH_MM > 0 && BODY_WIDTH_MM <= FIELD_MM, "Invalid body dimensions");
+
+constexpr int turnRadiusTenthMm()
+{
+    // 车体外接圆向上取到 0.1 mm，再加余量。
+    const int x = BODY_LENGTH_MM * 5, y = BODY_WIDTH_MM * 5;
+    int radius = x > y ? x : y;
+    while (radius * radius < x * x + y * y) ++radius;
+    return radius + CLEARANCE_MM * 10;
+}
+constexpr int TURN_RADIUS_TENTH_MM = turnRadiusTenthMm();
 constexpr int TURN_RADIUS_MM = (TURN_RADIUS_TENTH_MM + 9) / 10;
-static_assert(TURN_RADIUS_TENTH_MM > 10 * CLEARANCE_MM &&
-              (TURN_RADIUS_TENTH_MM - 10 * CLEARANCE_MM) * (TURN_RADIUS_TENTH_MM - 10 * CLEARANCE_MM) >=
-                  200 * BODY_HALF_MM * BODY_HALF_MM, "Turn envelope must cover the vehicle corners");
 
 enum class Facing : uint8_t { East, North, West, South };
 constexpr int yawDeg(Facing facing)
@@ -118,6 +130,12 @@ constexpr Point directionOf(Facing facing)
 {
     constexpr Point directions[] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
     return directions[static_cast<int>(facing)];
+}
+
+constexpr Point bodyHalfExtents(Facing facing)
+{
+    return directionOf(facing).x != 0 ? Point{BODY_HALF_LENGTH_MM, BODY_HALF_WIDTH_MM}
+                                     : Point{BODY_HALF_WIDTH_MM, BODY_HALF_LENGTH_MM};
 }
 
 constexpr Point START_1_POSITION{2250, 2250};
@@ -138,7 +156,7 @@ static_assert(PARKING_SIDE_SHIFT_MM > 0, "Parking shift must move toward the inn
 constexpr Point QR_POSITION{2030, 1170};
 constexpr Point RAW_POSITION{1230, 2135};
 constexpr Point COARSE_POSITION{1200, 390};
-constexpr Point TEMPORARY_POSITION{390, 1245};
+constexpr Point TEMPORARY_POSITION{360, 1245};
 
 constexpr Point shiftedParkingPosition(Point parking)
 {
@@ -235,22 +253,23 @@ struct Map
     const Obstacle *obstacles = nullptr;
     std::size_t obstacleCount = 0;
 
-    constexpr bool translationClear(Cell from, Cell to) const
+    // 调用方没有车头朝向时，用包住两种轴向轮廓的正方形检查。
+    constexpr bool translationClear(Cell from, Cell to, Point half = {BODY_MAX_HALF_MM, BODY_MAX_HALF_MM}) const
     {
         if (!validCell(from) || !validCell(to)) return false;
-        return translationClearBetween(positionOf(from), positionOf(to));
+        return translationClearBetween(positionOf(from), positionOf(to), half);
     }
 
-    constexpr bool translationClearBetween(Point a, Point b) const
+    constexpr bool translationClearBetween(Point a, Point b, Point half = {BODY_MAX_HALF_MM, BODY_MAX_HALF_MM}) const
     {
         if (a.x != b.x && a.y != b.y) return false;
-        return sweptTranslationClear(a, b);
+        return sweptTranslationClear(a, b, half);
     }
 
-    constexpr bool sweptTranslationClear(Point a, Point b) const
+    constexpr bool sweptTranslationClear(Point a, Point b, Point half = {BODY_MAX_HALF_MM, BODY_MAX_HALF_MM}) const
     {
-        const Box sweep = expanded({a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y,
-                                    a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y}, BODY_HALF_MM);
+        const Box sweep{(a.x < b.x ? a.x : b.x) - half.x, (a.y < b.y ? a.y : b.y) - half.y,
+                        (a.x > b.x ? a.x : b.x) + half.x, (a.y > b.y ? a.y : b.y) + half.y};
         // 启停区紧邻场地边界，允许理论车体轮廓贴边。禁行区和障碍另留 CLEARANCE_MM。
         if (sweep.minX < 0 || sweep.minY < 0 || sweep.maxX > FIELD_MM || sweep.maxY > FIELD_MM)
             return false;

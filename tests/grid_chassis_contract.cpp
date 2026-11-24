@@ -38,6 +38,22 @@ static_assert(positionOf(START_1).x - positionOf(parkingHandoff(START_1)).x == 1
               positionOf(START_2).x - positionOf(parkingHandoff(START_2)).x == 120,
               "Changing the grid resolution must preserve both 120mm parking shifts");
 
+constexpr bool rectangularBodyFollowsHeading()
+{
+    const Map map;
+    const Point nearSouth{500, BODY_HALF_WIDTH_MM};
+    const Point nearWest{BODY_HALF_WIDTH_MM, 500};
+    const Point east = bodyHalfExtents(Facing::East), north = bodyHalfExtents(Facing::North);
+    const int cornerRadius = TURN_RADIUS_TENTH_MM - CLEARANCE_MM * 10;
+    const int cornerSquared = square(BODY_LENGTH_MM * 5) + square(BODY_WIDTH_MM * 5);
+    return map.sweptTranslationClear(nearSouth, nearSouth, east) &&
+           !map.sweptTranslationClear(nearSouth, nearSouth, north) &&
+           map.sweptTranslationClear(nearWest, nearWest, north) &&
+           !map.sweptTranslationClear(nearWest, nearWest, east) &&
+           square(cornerRadius) >= cornerSquared && square(cornerRadius - 1) < cornerSquared;
+}
+static_assert(rectangularBodyFollowsHeading(), "Translation swaps the rectangular footprint with heading, and turns cover its corners");
+
 constexpr bool lateralTrimUsesBoundedTravel()
 {
     const Point start{1168, 1230}, goal{1230, 1245};
@@ -57,13 +73,14 @@ constexpr bool qrEntryPrefersAlignedLane()
     if (!chooseQrLane(Map{}, parking, departure) || departure.x != aligned.x || departure.y != parking.y) return false;
     if (!chooseQrLane(Map{}, parking, departure, 20) || departure.x != aligned.x + 20) return false;
 
-    const Obstacle edge{{aligned.x - 170, parking.y}, OBSTACLE_RADIUS_MM};
+    const Point half = bodyHalfExtents(START_FACING);
+    const Obstacle edge{{aligned.x - half.x - 20, parking.y}, OBSTACLE_RADIUS_MM};
     const Map restricted{&edge, 1};
-    if (restricted.translationClearBetween(parking, aligned) || !chooseQrLane(restricted, parking, departure))
+    if (restricted.translationClearBetween(parking, aligned, half) || !chooseQrLane(restricted, parking, departure))
         return false;
     const auto motion = travelBetween(departure, QR_STOP.position, START_FACING);
     return departure.x > aligned.x && travelAllowed(motion) && motion.leftMm != 0 &&
-           restricted.translationClearBetween(parking, departure) && qrApproachClear(restricted, departure, QR_STOP.position);
+           restricted.translationClearBetween(parking, departure, half) && qrApproachClear(restricted, departure, QR_STOP.position);
 }
 static_assert(qrEntryPrefersAlignedLane(), "QR entry should use an aligned departure when possible and blend a clear lateral trim");
 
@@ -80,7 +97,7 @@ constexpr bool secondRawLegCanTrimAroundCorner()
     const auto from = nodeAtPosition(TEMPORARY_STOP.position, TEMPORARY_STOP.facing);
     const auto to = nodeAtPosition(RAW_STOP.position, RAW_STOP.facing);
     const Point corner{TEMPORARY_STOP.position.x, RAW_STOP.position.y};
-    const Obstacle edge{{corner.x - 245, corner.y}, 24};
+    const Obstacle edge{{corner.x - TURN_RADIUS_MM - OBSTACLE_RADIUS_MM + 2, corner.y}, OBSTACLE_RADIUS_MM};
     const Map restricted{&edge, 1};
     Path path;
     if (restricted.turnClearAt(corner) || !planSingleTurn(restricted, from, to, path) ||
@@ -102,7 +119,9 @@ constexpr Mission demonstration(Cell start)
 constexpr bool safeMission(const Mission &mission, Cell start, const Map &map = DEMO_MAP)
 {
     const Cell handoff = parkingHandoff(start);
-    if (!map.translationClearBetween(positionOf(start), mission.departure) || !map.translationClear(handoff, start))
+    const Point parkingHalf = bodyHalfExtents(START_FACING);
+    if (!map.translationClearBetween(positionOf(start), mission.departure, parkingHalf) ||
+        !map.translationClear(handoff, start, parkingHalf))
         return false;
     const RouteNode origin = nodeAt(handoff, START_FACING);
     RouteNode at = origin;
@@ -135,7 +154,7 @@ constexpr bool safeMission(const Mission &mission, Cell start, const Map &map = 
             else
             {
                 const auto travel = travelBetween(from, to);
-                if (!travelAllowed(travel) || !map.sweptTranslationClear(a, b)) return false;
+                if (!travelAllowed(travel) || !map.sweptTranslationClear(a, b, bodyHalfExtents(facingOf(from)))) return false;
                 if (i + 1 < path.count && travel.leftMm == 0)
                 {
                     const int next = forwardDistance(to, path.nodes[i + 1]);
@@ -272,12 +291,13 @@ static_assert(obstacleReplacementRecoversBlockedRoute(), "A new obstacle table m
 constexpr bool gridRobotLocalMovementClearance()
 {
     const Point raw = RAW_STOP.position;
+    const Point half = bodyHalfExtents(RAW_STOP.facing);
     const auto blockedQr = makeObstacles(std::array<ObstacleId, 1>{15});
-    const Obstacle blockedRaw{{raw.x, raw.y + GridRobot::RAW_APPROACH_LIMIT_MM + BODY_HALF_MM}, 1};
+    const Obstacle blockedRaw{{raw.x, raw.y + GridRobot::RAW_APPROACH_LIMIT_MM + half.y}, 1};
     return GridRobot::workMovementsClear(DEMO_MAP) &&
            !GridRobot::workMovementsClear({blockedQr.data(), blockedQr.size()}) &&
            !GridRobot::workMovementsClear({&blockedRaw, 1}) &&
-           !DEMO_MAP.translationClearBetween(raw, {raw.x, FIELD_MM - BODY_HALF_MM + 1}) &&
+           !DEMO_MAP.translationClearBetween(raw, {raw.x, FIELD_MM - half.y + 1}, half) &&
            !DEMO_MAP.translationClearBetween({1200, 1200}, {1200, 1200});
 }
 static_assert(gridRobotLocalMovementClearance(), "Scanning and raw approach must fit the grid work sites");
@@ -307,16 +327,18 @@ constexpr bool refusesBlockedMissions()
 {
     Mission mission;
     const Cell handoff = parkingHandoff(START_1);
-    const Obstacle parkingObstacle[] = {{{1970, 2250}, 25}};
+    const Point half = bodyHalfExtents(START_FACING);
+    const Point handoffPosition = positionOf(handoff);
+    const Obstacle parkingObstacle[] = {{{handoffPosition.x - half.x - 25, handoffPosition.y}, 25}};
     const Map blockedParking{parkingObstacle, 1};
-    if (!blockedParking.translationClear(START_1, START_1) || blockedParking.translationClear(START_1, handoff) ||
+    if (!blockedParking.translationClear(START_1, START_1, half) || blockedParking.translationClear(START_1, handoff, half) ||
         planMission(blockedParking, START_1, mission)) return false;
 
     Path path = START_1_DEMO.legs[0];
     const auto parkedNorth = nodeAt(START_1, Facing::North);
     const auto handoffNorth = nodeAt(handoff, Facing::North);
     // The old parking column allows the dedicated side shift, but the road planner must reject it.
-    if (!DEMO_MAP.translationClear(START_1, handoff) || DEMO_MAP.turnClear(START_1) ||
+    if (!DEMO_MAP.translationClear(START_1, handoff, half) || DEMO_MAP.turnClear(START_1) ||
         plan(DEMO_MAP, parkedNorth, handoffNorth, path) || path.count != 0) return false;
 
     // Test a disconnected map with clear endpoints, then test an invalid endpoint.
