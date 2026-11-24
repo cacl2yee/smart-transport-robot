@@ -55,7 +55,7 @@ constexpr float VERTICAL_PLACE_POSITION =
 constexpr float HORIZONTAL_RESET_POSITION = 0.0f;
 constexpr float HORIZONTAL_MIN_POSITION =
     ArmConfig::M6_MIN_POSITION_TENTH_MM;
-constexpr float HORIZONTAL_MAX_POSITION = 1500.0f;
+constexpr float HORIZONTAL_MAX_POSITION = 1700.0f;
 // 独立StorageTest到达放料位置后的等待。
 constexpr uint32_t PLACE_ARRIVAL_SETTLE_MS =
     ArmActionConfig::StoragePlaceTest::BEFORE_RELEASE_MS;

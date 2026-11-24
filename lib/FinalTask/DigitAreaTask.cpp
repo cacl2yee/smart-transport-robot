@@ -488,11 +488,11 @@ void takeMaterialFromRecordedDigit(const RecordedPutPose &pose)
     delay(phaseDelayMs(ArmActionConfig::GroundPick::GRIPPER_OPEN_SETTLE_MS));
     const uint8_t targetIndex = constrain(pose.digit, 1, 3) - 1;
     baseAxis.moveTo(pose.baseAngle + ArmActionConfig::GroundPick::M5_TARGET_OFFSETS_TENTH_DEG[targetIndex]);
-    // 从地面夹取：先到数字识别高度，再调整M6，最后下降到夹取高度。
+    // 保持M7高位伸长M6，等待M6停稳后再分段下降到夹取高度。
+    moveHorizontal(pose.horizontalPosition + ArmActionConfig::GroundPick::M6_TARGET_OFFSETS_TENTH_MM[targetIndex]);
     moveVertical(ArmActionConfig::GroundPick::M7_APPROACH_POSITION_TENTH_MM,
                  ArmActionConfig::GroundPick::M7_APPROACH_VELOCITY,
                  ArmActionConfig::GroundPick::M7_APPROACH_ACCELERATION);
-    moveHorizontal(pose.horizontalPosition + ArmActionConfig::GroundPick::M6_TARGET_OFFSETS_TENTH_MM[targetIndex]);
     moveVertical(ArmActionConfig::GroundPick::M7_POSITION_TENTH_MM,
                  ArmActionConfig::GroundPick::M7_DOWN_VELOCITY,
                  ArmActionConfig::GroundPick::M7_DOWN_ACCELERATION);

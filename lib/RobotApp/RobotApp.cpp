@@ -639,7 +639,7 @@ void prepareM7ForNextWorkArea(RoutePointId leavingPoint)
 
 void beginWorkAreaTaskAfterArrival(RoutePointId point);
 #ifdef ROBOT_GRID_CHASSIS
-void beginQrDepartureScan();
+void beginStraightDepartureToNextPoint();
 #endif
 
 bool prepareWorkAreaHardwareOnArrival(RoutePointId point)
@@ -699,12 +699,20 @@ void finishRoutePointArrival()
     else
     {
 #ifdef ROBOT_GRID_CHASSIS
-        if (REQUIRE_QR_RESULT && ROUTE[routeIndex].point == POINT_QR && !taskCodeReady)
+        if (REQUIRE_QR_RESULT && ROUTE[routeIndex].point == POINT_QR)
         {
-            beginQrDepartureScan();
+            if (taskCodeReady)
+            {
+                beginStraightDepartureToNextPoint();
+                return;
+            }
+            // 继续接收途中未完成的帧，从二维码停车点建立往返搜索的位移基准。
+            qrSearchOriginForwardMm = chassis.forwardMotorPositionMm();
+            qrSearchBraking = false;
             qrCenterSearchOffsetMm = 0.0f;
             qrCenterSearchTargetOffsetMm = activeQrSearchDistanceMm;
             stateTime = millis();
+            Serial_TJCHMI.print("t1.txt=\"QR SEARCH\"\xff\xff\xff");
             moveState = QR_CENTER_SEARCH_COMMAND;
         }
 #else
@@ -815,7 +823,7 @@ void updateQrScanner()
 
 void beginQrDepartureScan()
 {
-    // 丢弃从启停区驶向二维码区期间可能提前收到的内容。
+    // 开始本轮扫码时清空残留字节和上一轮解析状态。
     while (Serial_QR.available())
     {
         Serial_QR.read();
@@ -827,9 +835,7 @@ void beginQrDepartureScan()
     qrScanEnabled = true;
 
 #ifdef ROBOT_GRID_CHASSIS
-    qrSearchOriginForwardMm = chassis.forwardMotorPositionMm();
-    qrSearchBraking = false;
-    Serial.println("GRID QR scan enabled at QR stop");
+    Serial.println("GRID QR scan enabled on departure to QR stop");
 #else
     Serial.println("QR scan enabled while leaving QR zone");
 #endif
@@ -1177,6 +1183,7 @@ void RobotApp_Loop()
             CurrentRad = PI / 2.0f;
             CurrentYaw = 0.0f;
             Serial_TJCHMI.print("t1.txt=\"RUN\"\xff\xff\xff");
+            if (REQUIRE_QR_RESULT) beginQrDepartureScan();
             moveState = MOVE_COMMAND;
         }
         else if (millis() - stateTime >= GridChassisTest::Config::IMU_START_TIMEOUT_MS)
