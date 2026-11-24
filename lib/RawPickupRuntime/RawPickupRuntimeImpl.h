@@ -24,7 +24,6 @@ namespace Config
 constexpr float HORIZONTAL_INITIAL_POSITION = ArmActionConfig::RawPick::M6_INITIAL_POSITION_TENTH_MM; // [实机必调] ID6初始伸出量，80表示8 mm
 constexpr float HIGH_POSITION_Y_OFFSET_MM = ArmActionConfig::RawPick::HIGH_POSITION_Y_OFFSET_MM;   // [实机必调] 高位相机Y方向机械补偿，单位mm
 constexpr float VISION_X_GAIN = ArmActionConfig::RawPick::VISION_X_GAIN;                // [实机必调] M5底座视觉补偿增益
-constexpr float VISION_Y_GAIN = ArmActionConfig::RawPick::VISION_Y_GAIN;                // [实机必调] ID6悬臂视觉补偿增益；原1.0，现增加50%修正量
 constexpr int8_t BASE_DIRECTION_SIGN = ArmActionConfig::RawPick::BASE_DIRECTION_SIGN;            // [实机必调] X误差越调越大时改为-1
 constexpr int8_t HORIZONTAL_DIRECTION_SIGN = ArmActionConfig::RawPick::HORIZONTAL_DIRECTION_SIGN;     // [实机必调] Y误差越调越大时改为1
 
@@ -99,7 +98,6 @@ constexpr uint32_t MATERIAL_SEARCH_TIMEOUT_MS = ArmActionConfig::RawPick::MATERI
 constexpr float REFERENCE_CENTER_RADIUS_PX = ArmActionConfig::RawPick::REFERENCE_CENTER_RADIUS_PX; // [实机必调] 首件圆心距相机中心不超过此值才开始稳定计时
 constexpr float REFERENCE_STABILITY_DELTA_PX = ArmActionConfig::RawPick::REFERENCE_STABILITY_DELTA_PX; // [实机必调] 首件圆心在稳定计时期间允许的最大漂移
 constexpr float REFERENCE_DISTANT_RADIUS_PX = ArmActionConfig::RawPick::REFERENCE_DISTANT_RADIUS_PX; // [实机必调] 首件超过此距离时改为间隔跟随，避免连续追踪干涉物料
-constexpr uint32_t REFERENCE_DISTANT_REFRESH_MS = ArmActionConfig::RawPick::REFERENCE_DISTANT_REFRESH_MS; // [实机必调] 远距离物料修正刷新间隔
 constexpr float PICK_COLOR_CENTER_RADIUS_PX = ArmActionConfig::RawPick::PICK_COLOR_CENTER_RADIUS_PX; // [实机必调] 目标颜色圆心距相机中心不超过20 px才允许夹取
 constexpr uint32_t REFERENCE_STABLE_TIME_MS = ArmActionConfig::RawPick::REFERENCE_STABLE_TIME_MS; // [实机必调] 首件圆心连续稳定后固定坐标
 constexpr uint32_t REFERENCE_FRAME_GAP_MS = ArmActionConfig::RawPick::REFERENCE_FRAME_GAP_MS; // 超过此时间未收到有效视觉帧则重新稳定计时
@@ -682,7 +680,7 @@ void applyVisionCorrection(float moveXmm, float moveYmm)
         moveXmm * 10.0f * Config::VISION_X_GAIN *
         Config::BASE_DIRECTION_SIGN;
     const float radialCorrection =
-        moveYmm * 10.0f * Config::VISION_Y_GAIN *
+        moveYmm * 10.0f * RawMaterialPositionConfig::Anchor::M6_VISION.gain *
         Config::HORIZONTAL_DIRECTION_SIGN;
     const float horizontalTarget = std::clamp(
         horizontalCommandPosition + radialCorrection,
@@ -969,8 +967,8 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
     int referenceAnchorDy = 0;
     uint32_t referenceStabilityStartedAt = 0;
     uint32_t referenceLastFrameAt = 0;
-    bool distantCorrectionStarted = false;
-    uint32_t lastDistantCorrectionAt = 0;
+    const auto &anchorM6Vision = RawMaterialPositionConfig::Anchor::M6_VISION;
+    RawMaterialPositioning::CorrectionInterval m6Correction, distantCorrection;
     uint32_t searchStartedAt = millis();
     RawMaterialChassisAssist::InwardCorrection inwardCorrection;
     bool repeatingAnchor = false;
@@ -1047,6 +1045,7 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
             rawActivePickupSite = RawMaterialMemory::Site::Anchor;
             repeatingAnchor = rawPickupHistory.sameSite(RawMaterialMemory::Site::Anchor);
             inwardCorrection = RawMaterialChassisAssist::InwardCorrection{};
+            m6Correction = RawMaterialPositioning::CorrectionInterval{};
             const auto anchorTarget = rawPickupHistory.reuse(RawMaterialMemory::Site::Anchor,
                 rawMaterialPositions.get(RawMaterialMemory::Site::Anchor));
             prepareRawTrackingVisit(RawMaterialMemory::Site::Anchor, expectedColor);
@@ -1075,7 +1074,8 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
                 break;
             }
             const auto inward = repeatingAnchor ? RawMaterialChassisAssist::Decision::None :
-                correctRawM6Inward(inwardCorrection, frame.color, pickupReferenceValid ? expectedColor : frame.color,
+                correctRawM6Inward(inwardCorrection, m6Correction, anchorM6Vision,
+                                   frame.color, pickupReferenceValid ? expectedColor : frame.color,
                                    frame.dy, Config::HORIZONTAL_DIRECTION_SIGN);
             if (inward != RawMaterialChassisAssist::Decision::None)
             {
@@ -1122,16 +1122,16 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
             {
                 referenceStabilityStarted = false;
                 const uint32_t now = millis();
-                if (!distantCorrectionStarted ||
-                    now - lastDistantCorrectionAt >=
-                        Config::REFERENCE_DISTANT_REFRESH_MS)
+                if (m6Correction.ready(now, anchorM6Vision.correctionIntervalMs) &&
+                    distantCorrection.ready(now, RawMaterialPositionConfig::Anchor::M6_DISTANT_CORRECTION_INTERVAL_MS))
                 {
                     Serial.print("HIGH POSITION: timed distant correction, radius(px)=");
                     Serial.println(centerDistancePx);
                     applyVisionCorrection(moveXmm, moveYmm);
                     camera.discard();
-                    distantCorrectionStarted = true;
-                    lastDistantCorrectionAt = millis();
+                    const uint32_t completedAt = millis();
+                    m6Correction.completed(completedAt);
+                    distantCorrection.completed(completedAt);
                 }
                 break;
             }
@@ -1146,10 +1146,12 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
                 if (centerDistancePx > Config::REFERENCE_CENTER_RADIUS_PX)
                 {
                     referenceStabilityStarted = false;
+                    if (!m6Correction.ready(millis(), anchorM6Vision.correctionIntervalMs)) break;
                     Serial.print("HIGH POSITION: center distance(px)=");
                     Serial.print(centerDistancePx);
                     Serial.println("; correct M5/ID6 and restart stability timer");
                     applyVisionCorrection(moveXmm, moveYmm);
+                    m6Correction.completed(millis());
                     camera.discard();
                     break;
                 }
@@ -1245,7 +1247,8 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
                 break;
             }
             const auto inward = repeatingAnchor ? RawMaterialChassisAssist::Decision::None :
-                correctRawM6Inward(inwardCorrection, frame.color, expectedColor, frame.dy, Config::HORIZONTAL_DIRECTION_SIGN);
+                correctRawM6Inward(inwardCorrection, m6Correction, anchorM6Vision,
+                                   frame.color, expectedColor, frame.dy, Config::HORIZONTAL_DIRECTION_SIGN);
             if (inward != RawMaterialChassisAssist::Decision::None)
             {
                 break;

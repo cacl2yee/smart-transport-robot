@@ -44,7 +44,6 @@ constexpr uint32_t NO_COLOR_WAIT_MS = 500; // 连续无任何有效颜色超过�
 // 底盘靠近后视觉判断伸过头时，仅回收M6一点，不退底盘，不覆盖已存姿态。
 constexpr bool M6_INWARD_ENABLED = true;
 constexpr float M6_INWARD_ERROR_PX = 15.0f;
-constexpr float M6_INWARD_GAIN = 2.0f;
 constexpr float M6_INWARD_MIN_STEP_MM = 1.0f;
 constexpr float M6_INWARD_MAX_STEP_MM = 600.0f;
 constexpr float M6_INWARD_MAX_TOTAL_MM = 1300.0f;
@@ -60,7 +59,7 @@ static_assert(MAX_APPROACH_MM >= 0 && MAX_APPROACH_MM <= 100 && MIN_STEP_MM > 0 
 static_assert(NO_COLOR_APPROACH_MM > 0 && NO_COLOR_WAIT_MS > 0, "Invalid no-color search settings");
 static_assert(NEIGHBOR_M6_TRANSLATION_GAIN >= 0, "Invalid chassis-to-M6 translation gain");
 static_assert(ANCHOR_TO_NEIGHBOR_APPROACH_MM >= 0, "Invalid anchor-to-neighbor pre-approach distance");
-static_assert(M6_INWARD_ERROR_PX >= 0 && M6_INWARD_GAIN > 0 && M6_INWARD_MIN_STEP_MM > 0 &&
+static_assert(M6_INWARD_ERROR_PX >= 0 && M6_INWARD_MIN_STEP_MM > 0 &&
               M6_INWARD_MAX_STEP_MM >= M6_INWARD_MIN_STEP_MM && M6_INWARD_MAX_TOTAL_MM > 0 &&
               M6_INWARD_CONFIRM_FRAMES > 0 && M6_INWARD_FRAME_GAP_MS > 0, "Invalid M6 inward correction settings");
 static_assert(FIELD_DIRECTION_X * FIELD_DIRECTION_X + FIELD_DIRECTION_Y * FIELD_DIRECTION_Y > 0.999f &&

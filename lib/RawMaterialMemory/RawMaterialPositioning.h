@@ -102,6 +102,17 @@ constexpr bool centered(int dx, int dy, float radius, bool ignoreY)
 {
     return static_cast<float>(dx) * dx + (ignoreY ? 0.0f : static_cast<float>(dy) * dy) <= radius * radius;
 }
+class CorrectionInterval
+{
+public:
+    constexpr bool ready(uint32_t now, uint32_t intervalMs) const
+    { return !corrected_ || now - lastCorrectionAt_ >= intervalMs; }
+    constexpr void completed(uint32_t now) { corrected_ = true; lastCorrectionAt_ = now; }
+private:
+    uint32_t lastCorrectionAt_ = 0;
+    bool corrected_ = false;
+};
+
 class LockGate
 {
 public:

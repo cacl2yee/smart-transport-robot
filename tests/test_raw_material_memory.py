@@ -65,6 +65,30 @@ static_assert(P::Next::SETTINGS.vision.lockStableMs == NEXT_STABLE_MS);
                 .replace("NEXT_FRAMES", next_frames).replace("NEXT_STABLE_MS", next_stable_ms), encoding="utf-8")
             self.compile_contract(contract, (folder,))
 
+    def test_m6_compensation_and_interval_are_independent_at_all_sites(self):
+        with tempfile.TemporaryDirectory(prefix="raw-site-m6-") as folder:
+            folder = Path(folder)
+            config = (ROOT / "include/RawMaterialPositionConfig.h").read_text(encoding="utf-8")
+            cases = (("Anchor", "P::Anchor::M6_VISION", 3, 123),
+                     ("Previous", "P::Previous::SETTINGS.vision.m6", 4, 456),
+                     ("Next", "P::Next::SETTINGS.vision.m6", 5, 789))
+            assertions = []
+            for name, settings, gain, interval in cases:
+                start = config.index(f"namespace {name}\n{{")
+                end = config.index("\n}", start)
+                block = config[start:end]
+                block = re.sub(r"M6_VISION_GAIN\s*=\s*[^;]+", f"M6_VISION_GAIN = {gain}.0f", block)
+                block = re.sub(r"M6_CORRECTION_INTERVAL_MS\s*=\s*[^;]+",
+                               f"M6_CORRECTION_INTERVAL_MS = {interval}", block)
+                config = config[:start] + block + config[end:]
+                assertions.append(f"static_assert({settings}.gain == {gain});\n"
+                                  f"static_assert({settings}.correctionIntervalMs == {interval});\n")
+            (folder / "RawMaterialPositionConfig.h").write_text(config, encoding="utf-8")
+            contract = folder / "m6_independence.cpp"
+            contract.write_text('#include "RawMaterialPositioning.h"\nnamespace P = RawMaterialPositionConfig;\n' +
+                                "".join(assertions), encoding="utf-8")
+            self.compile_contract(contract, (folder,))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

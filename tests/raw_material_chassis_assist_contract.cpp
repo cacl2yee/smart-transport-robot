@@ -262,23 +262,24 @@ constexpr bool inwardAfterApproach()
     // Exercise the configured per-step and total budgets without assuming the previous 5/20mm tuning.
     const float initial = (Config::M6_INWARD_MAX_TOTAL_MM + Config::M6_INWARD_MAX_STEP_MM + 10) * 10;
     const float maximumStep = std::min(Config::M6_INWARD_MAX_STEP_MM, Config::M6_INWARD_MAX_TOTAL_MM);
-    const float scale = maximumStep / (25.0f * Config::M6_INWARD_GAIN);
-    if (!closeTo(inward.target(initial, -60, -40, scale), initial - maximumStep * 10) ||
-        inward.target(initial, -60, -10, scale) != initial ||
-        inward.target(-50, -60, -40, scale) != -60) return false;
-    const float belowMinimumScale = Config::M6_INWARD_MIN_STEP_MM * 0.5f / (25.0f * Config::M6_INWARD_GAIN);
-    if (!closeTo(inward.target(initial, -60, -40, belowMinimumScale), initial - Config::M6_INWARD_MIN_STEP_MM * 10))
+    const float gain = RawMaterialPositionConfig::Next::SETTINGS.vision.m6.gain;
+    const float scale = maximumStep / (25.0f * gain);
+    if (!closeTo(inward.target(initial, -60, -40, scale, gain), initial - maximumStep * 10) ||
+        inward.target(initial, -60, -10, scale, gain) != initial ||
+        inward.target(-50, -60, -40, scale, gain) != -60) return false;
+    const float belowMinimumScale = Config::M6_INWARD_MIN_STEP_MM * 0.5f / (25.0f * gain);
+    if (!closeTo(inward.target(initial, -60, -40, belowMinimumScale, gain), initial - Config::M6_INWARD_MIN_STEP_MM * 10))
         return false;
     float position = initial;
     const int steps = static_cast<int>(Config::M6_INWARD_MAX_TOTAL_MM / maximumStep) + 2;
     for (int step = 0; step < steps; ++step)
     {
-        const float next = inward.target(position, -60, -40, scale);
+        const float next = inward.target(position, -60, -40, scale, gain);
         inward.applied(position, next);
         position = next;
     }
     if (!closeTo(position, initial - Config::M6_INWARD_MAX_TOTAL_MM * 10) ||
-        inward.target(position, -60, -40, scale) != position) return false;
+        inward.target(position, -60, -40, scale, gain) != position) return false;
     inward.observe(3, 3, -40, 20, position, -60, 400);
     inward.observe(3, 3, -40, 20, position, -60, 440);
     return inward.observe(3, 3, -40, 20, position, -60, 500) == Decision::Exhausted;

@@ -65,7 +65,19 @@ bool Navigator::replanQrDeparture(const Grid::Map &map, float x, float y)
     if (!std::isfinite(bestDistance)) return false;
     qrStartX_ = x;
     qrStartY_ = y;
-    qrStartTurnClear_ = map.turnClearAt(lower) && map.turnClearAt(upper);
+    qrStartCorrectionLimitRad_ = 0;
+    if (map.turnClearAt(lower) && map.turnClearAt(upper))
+    {
+        qrStartCorrectionLimitRad_ = Grid::PI_RAD;
+    }
+    else
+    {
+        const float trimLimit = QR_DEPARTURE_FINE_ADJUST_MAX_DEG * Grid::RADIANS_PER_DEGREE;
+        // 相对工作朝向偏转 trimLimit 弧度时，半宽的增量至多为另一轴半长乘 trimLimit。
+        const Grid::Point trimHalf{half.x + static_cast<int>(ceilf(half.y * trimLimit)),
+                                    half.y + static_cast<int>(ceilf(half.x * trimLimit))};
+        if (map.sweptTranslationClear(lower, upper, trimHalf)) qrStartCorrectionLimitRad_ = trimLimit;
+    }
     qrDepartureReplanned_ = true;
     return true;
 }
@@ -126,7 +138,7 @@ void Navigator::beginHeading(Grid::Facing facing, uint32_t sequence, Phase phase
     phase_ = phase;
 }
 
-Progress Navigator::serviceHeading(float yaw, uint32_t sequence, bool allowCorrection)
+Progress Navigator::serviceHeading(float yaw, uint32_t sequence, float correctionLimitRad)
 {
     const uint32_t now = millis();
     if (now - turnStartedAt_ >= DriveConfig::TURN_TIMEOUT_MS)
@@ -150,7 +162,7 @@ Progress Navigator::serviceHeading(float yaw, uint32_t sequence, bool allowCorre
                                                 DriveConfig::HEADING_STABLE_SAMPLES, DriveConfig::HEADING_STABLE_MS);
     if (result == Grid::HeadingResult::Waiting) return Progress::Moving;
     if (result == Grid::HeadingResult::Reached) return Progress::Arrived;
-    if (!allowCorrection) return Progress::Moving;
+    if (fabsf(error) > correctionLimitRad) return Progress::Moving;
 
     const float remaining = DriveConfig::MAX_ROTATION_TRAVEL_RAD - turnTravel_;
     if (remaining <= 0.0001f)
@@ -178,11 +190,19 @@ Progress Navigator::serviceHeading(float yaw, uint32_t sequence, bool allowCorre
         if (command * error <= 0) command = DriveConfig::HEADING_PID_KP * error;
     }
     command = std::clamp(command, -remaining, remaining);
+    // 扫码停点只有微调净空时，把命令限制在实测朝向与目标朝向之间。
+    if (correctionLimitRad < static_cast<float>(Grid::PI_RAD))
+        command = std::clamp(command, std::min(0.0f, error), std::max(0.0f, error));
     const float errorMagnitude = usePlannedTurn ? fabsf(command) : fabsf(error);
     const float rpm = errorMagnitude < DriveConfig::ROTATION_SLOW_ERROR_RAD
         ? std::max(DriveConfig::ROTATION_MIN_RPM,
                    DriveConfig::ROTATE_RPM * errorMagnitude / DriveConfig::ROTATION_SLOW_ERROR_RAD)
         : DriveConfig::ROTATE_RPM;
+    if (phase_ == Phase::DepartureHeading)
+    {
+        Serial.print("GRID DEPARTURE HEADING error_deg=");
+        Serial.println(error / Grid::RADIANS_PER_DEGREE, 2);
+    }
     chassis_.rotate(command, rpm, DriveConfig::ROTATION_ACCELERATION_TIME_S);
     turnTravel_ += fabsf(command);
     ++turnCommands_;
@@ -218,9 +238,9 @@ Progress Navigator::service(float yaw, uint32_t sequence, float &x, float &y)
     case Phase::Turn:
     {
         const bool qrDeparture = phase_ == Phase::DepartureHeading && leg_ == FIRST_RAW_LEG && qrDepartureReplanned_;
-        const bool allowCorrection = phase_ == Phase::Turn ||
-            (leg_ != SECOND_RAW_LEG && (!qrDeparture || qrStartTurnClear_));
-        const auto result = serviceHeading(yaw, sequence, allowCorrection);
+        // 各功能区均允许离站微调；去第二轮原料区仍沿原规划执行一次主转向。
+        const float correctionLimit = qrDeparture ? qrStartCorrectionLimitRad_ : Grid::PI_RAD;
+        const auto result = serviceHeading(yaw, sequence, correctionLimit);
         if (result != Progress::Arrived) return result;
         if (qrDeparture)
         {
@@ -251,7 +271,7 @@ Progress Navigator::service(float yaw, uint32_t sequence, float &x, float &y)
     }
     case Phase::StopHeading:
         // 第二轮原料区到站后也校正直行造成的残余角度，再允许机械臂作业。
-        return serviceHeading(yaw, sequence, true);
+        return serviceHeading(yaw, sequence);
     case Phase::Dispatch:
         break;
     }
