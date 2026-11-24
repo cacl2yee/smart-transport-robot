@@ -69,8 +69,8 @@ struct GroundPlaceProfile
 namespace RawPick
 {
 constexpr float TIME_COEFFICIENT = 1.0f;
-constexpr float M5_MAX_SPEED_PPS = 80000.0f;
-constexpr float M5_ACCELERATION_PPS2 = 60000.0f;
+constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_ACCELERATION_PPS2 = 52000.0f;
 constexpr uint16_t M6_VELOCITY = 6000;
 constexpr uint16_t M6_ACCELERATION = 100;
 constexpr uint32_t M6_SETTLE_MS = 400;
@@ -81,9 +81,9 @@ constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_P
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
 constexpr float M7_SCAN_POSITION_TENTH_MM = 0.0f; // 原料识别固定在M7最高位，不再使用中间识别深度
-constexpr float M7_PICK_POSITION_TENTH_MM = 600.0f; // 现在位夹取深度
-constexpr float M7_PICK_PREVIOUS_POSITION_TENTH_MM = 570.0f; // 上一个位夹取深度
-constexpr float M7_PICK_NEXT_POSITION_TENTH_MM = 570.0f; // 下一个位夹取深度
+constexpr float M7_PICK_POSITION_TENTH_MM = 630.0f; // 现在位夹取深度
+constexpr float M7_PICK_PREVIOUS_POSITION_TENTH_MM = 600.0f; // 上一个位夹取深度
+constexpr float M7_PICK_NEXT_POSITION_TENTH_MM = 600.0f; // 下一个位夹取深度
 constexpr float M6_INITIAL_POSITION_TENTH_MM = 30.0f; // 首件识别预伸
 constexpr uint16_t M7_PICK_VELOCITY = 65535;
 constexpr uint16_t M7_PICK_ACCELERATION = 255;
@@ -123,8 +123,8 @@ constexpr uint32_t DETECTION_TO_GRIP_LIMIT_MS = 0; // 兼容保留，不设置�
 namespace RawToStorage
 {
 constexpr float TIME_COEFFICIENT = 0.7f;
-constexpr float M5_MAX_SPEED_PPS = 80000.0f;
-constexpr float M5_ACCELERATION_PPS2 = 60000.0f;
+constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_ACCELERATION_PPS2 = 52000.0f;
 constexpr uint16_t M6_VELOCITY = 6000;
 constexpr uint16_t M6_ACCELERATION = 100;
 constexpr uint32_t M6_SETTLE_MS = 300;
@@ -138,7 +138,7 @@ constexpr uint32_t M7_SETTLE_MS = 300;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 320.0f;
+constexpr float M7_POSITION_TENTH_MM = 340.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 20000;
 constexpr uint16_t M7_DOWN_ACCELERATION = 100;
 constexpr uint16_t ID5_SPEED = 400;
@@ -158,8 +158,8 @@ constexpr float M6_SLOT_POSITIONS_TENTH_MM[3] = {0.0f, -20.0f, -20.0f};
 namespace StoragePick
 {
 constexpr float TIME_COEFFICIENT = 0.7f;
-constexpr float M5_MAX_SPEED_PPS = 80000.0f;
-constexpr float M5_ACCELERATION_PPS2 = 60000.0f;
+constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_ACCELERATION_PPS2 = 52000.0f;
 constexpr uint16_t M6_VELOCITY = 6000;
 constexpr uint16_t M6_ACCELERATION = 100;
 constexpr uint32_t M6_SETTLE_MS = 300;
@@ -169,7 +169,7 @@ constexpr uint32_t M7_SETTLE_MS = 300;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 345.0f;
+constexpr float M7_POSITION_TENTH_MM = 375.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 20000;
 constexpr uint16_t M7_DOWN_ACCELERATION = 250;
 constexpr uint16_t ID5_SPEED = 400;
@@ -192,8 +192,8 @@ constexpr float M6_SLOT_POSITIONS_TENTH_MM[3] = {0.0f, -20.0f, -20.0f};
 namespace GroundPick
 {
 constexpr float TIME_COEFFICIENT = 0.7f;
-constexpr float M5_MAX_SPEED_PPS = 80000.0f;
-constexpr float M5_ACCELERATION_PPS2 = 60000.0f;
+constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_ACCELERATION_PPS2 = 52000.0f;
 constexpr uint16_t M6_VELOCITY = 6000;
 constexpr uint16_t M6_ACCELERATION = 100;
 constexpr uint32_t M6_SETTLE_MS = 500;
@@ -204,13 +204,13 @@ constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_P
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
 constexpr float M7_APPROACH_POSITION_TENTH_MM = 1300.0f;
-constexpr float M7_POSITION_TENTH_MM = 1430.0f; // 与放置深度独立，禁止从识别深度推导
+constexpr float M7_POSITION_TENTH_MM = 1460.0f; // 与放置深度独立，禁止从识别深度推导
 constexpr uint16_t M7_APPROACH_VELOCITY = 65535;
 constexpr uint16_t M7_APPROACH_ACCELERATION = 255;
 constexpr uint16_t M7_DOWN_VELOCITY = 65535;
 constexpr uint16_t M7_DOWN_ACCELERATION = 255;
 constexpr uint32_t EXTRA_M7_TRAVEL_WAIT_MS = 50; // 不乘时间系数
-constexpr uint32_t BEFORE_GRIPPER_CLOSE_MS = 120; // 不乘时间系数
+constexpr uint32_t BEFORE_GRIPPER_CLOSE_MS = 100; // 不乘时间系数
 constexpr int GRIPPER_OPEN_ANGLE_DEG = -42;
 constexpr uint16_t GRIPPER_OPEN_TIME_MS = 300;
 constexpr uint16_t GRIPPER_OPEN_POWER_MW = 400;
@@ -228,8 +228,8 @@ constexpr float M6_TARGET_OFFSETS_TENTH_MM[3] = {0.0f, 0.0f, 0.0f};
 namespace GroundPlace
 {
 constexpr float TIME_COEFFICIENT = 0.7f;
-constexpr float M5_MAX_SPEED_PPS = 80000.0f;
-constexpr float M5_ACCELERATION_PPS2 = 60000.0f;
+constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_ACCELERATION_PPS2 = 52000.0f;
 constexpr uint16_t M6_VELOCITY = 6000;
 constexpr uint16_t M6_ACCELERATION = 100;
 constexpr uint32_t M6_SETTLE_MS = 500;
@@ -239,7 +239,7 @@ constexpr uint32_t M7_SETTLE_MS = 500;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 1400.0f;
+constexpr float M7_POSITION_TENTH_MM = 1480.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 5000;
 constexpr uint16_t M7_DOWN_ACCELERATION = 120;
 constexpr uint32_t EXTRA_M7_TRAVEL_WAIT_MS = 500; // 不乘时间系数
@@ -261,8 +261,8 @@ constexpr GroundPlaceProfile PROFILE = {&MOTION, M7_POSITION_TENTH_MM,
 namespace TemporaryPlace
 {
 constexpr float TIME_COEFFICIENT = 0.7f;
-constexpr float M5_MAX_SPEED_PPS = 80000.0f;
-constexpr float M5_ACCELERATION_PPS2 = 60000.0f;
+constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_ACCELERATION_PPS2 = 52000.0f;
 constexpr uint16_t M6_VELOCITY = 2000;
 constexpr uint16_t M6_ACCELERATION = 100;
 constexpr uint32_t M6_SETTLE_MS = 500;
@@ -272,7 +272,7 @@ constexpr uint32_t M7_SETTLE_MS = 500;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 1400.0f;
+constexpr float M7_POSITION_TENTH_MM = 1480.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 5000;
 constexpr uint16_t M7_DOWN_ACCELERATION = 120;
 constexpr uint32_t EXTRA_M7_TRAVEL_WAIT_MS = 500; // 不乘时间系数
@@ -294,8 +294,8 @@ constexpr GroundPlaceProfile PROFILE = {&MOTION, M7_POSITION_TENTH_MM,
 namespace TemporaryStack
 {
 constexpr float TIME_COEFFICIENT = 0.7f;
-constexpr float M5_MAX_SPEED_PPS = 80000.0f;
-constexpr float M5_ACCELERATION_PPS2 = 60000.0f;
+constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_ACCELERATION_PPS2 = 52000.0f;
 constexpr uint16_t M6_VELOCITY = 2000;
 constexpr uint16_t M6_ACCELERATION = 100;
 constexpr uint32_t M6_SETTLE_MS = 500;
@@ -305,7 +305,7 @@ constexpr uint32_t M7_SETTLE_MS = 500;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 750.0f;
+constexpr float M7_POSITION_TENTH_MM = 790.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 5000;
 constexpr uint16_t M7_DOWN_ACCELERATION = 120;
 constexpr uint32_t EXTRA_M7_TRAVEL_WAIT_MS = 500; // 不乘时间系数
@@ -327,8 +327,8 @@ constexpr GroundPlaceProfile PROFILE = {&MOTION, M7_POSITION_TENTH_MM,
 namespace GroundToStorage
 {
 constexpr float TIME_COEFFICIENT = 0.7f;
-constexpr float M5_MAX_SPEED_PPS = 80000.0f;
-constexpr float M5_ACCELERATION_PPS2 = 60000.0f;
+constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_ACCELERATION_PPS2 = 52000.0f;
 constexpr uint16_t M6_VELOCITY = 6000;
 constexpr uint16_t M6_ACCELERATION = 100;
 constexpr uint32_t M6_SETTLE_MS = 500;
@@ -357,8 +357,8 @@ constexpr float M6_SLOT_POSITIONS_TENTH_MM[3] = {0.0f, -20.0f, -20.0f};
 namespace StoragePlaceTest
 {
 constexpr float TIME_COEFFICIENT = 0.7f;
-constexpr float M5_MAX_SPEED_PPS = 80000.0f;
-constexpr float M5_ACCELERATION_PPS2 = 60000.0f;
+constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_ACCELERATION_PPS2 = 52000.0f;
 constexpr uint16_t M6_VELOCITY = 6000;
 constexpr uint16_t M6_ACCELERATION = 100;
 constexpr uint32_t M6_SETTLE_MS = 500;
@@ -391,8 +391,8 @@ constexpr float M6_SLOT_POSITIONS_TENTH_MM[3] = {0.0f, -20.0f, -20.0f};
 namespace DigitScan
 {
 constexpr float TIME_COEFFICIENT = 0.7f;
-constexpr float M5_MAX_SPEED_PPS = 80000.0f;
-constexpr float M5_ACCELERATION_PPS2 = 60000.0f;
+constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_ACCELERATION_PPS2 = 52000.0f;
 constexpr uint16_t M6_VELOCITY = 2000;
 constexpr uint16_t M6_ACCELERATION = 100;
 constexpr uint32_t M6_SETTLE_MS = 500;
@@ -429,8 +429,8 @@ constexpr uint32_t GRIPPER_OPEN_SETTLE_MS = 200;
 namespace TemporaryScan
 {
 constexpr float TIME_COEFFICIENT = 0.7f;
-constexpr float M5_MAX_SPEED_PPS = 80000.0f;
-constexpr float M5_ACCELERATION_PPS2 = 60000.0f;
+constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_ACCELERATION_PPS2 = 52000.0f;
 constexpr uint16_t M6_VELOCITY = 2000;
 constexpr uint16_t M6_ACCELERATION = 100;
 constexpr uint32_t M6_SETTLE_MS = 500;
@@ -458,8 +458,8 @@ constexpr uint32_t VISION_SETTLE_MS = 120;
 namespace Reset
 {
 constexpr float TIME_COEFFICIENT = 0.7f;
-constexpr float M5_MAX_SPEED_PPS = 80000.0f;
-constexpr float M5_ACCELERATION_PPS2 = 60000.0f;
+constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_ACCELERATION_PPS2 = 52000.0f;
 constexpr uint16_t M6_VELOCITY = 6000;
 constexpr uint16_t M6_ACCELERATION = 100;
 constexpr uint32_t M6_SETTLE_MS = 500;
@@ -475,8 +475,8 @@ constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_P
 namespace RawReset
 {
 constexpr float TIME_COEFFICIENT = 0.7f;
-constexpr float M5_MAX_SPEED_PPS = 80000.0f;
-constexpr float M5_ACCELERATION_PPS2 = 6000.0f;
+constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_ACCELERATION_PPS2 = 52000.0f;
 constexpr uint16_t M6_VELOCITY = 6000;
 constexpr uint16_t M6_ACCELERATION = 44;
 constexpr uint32_t M6_SETTLE_MS = 500;

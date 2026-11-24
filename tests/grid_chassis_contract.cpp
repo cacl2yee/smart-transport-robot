@@ -49,6 +49,50 @@ constexpr bool lateralTrimUsesBoundedTravel()
 }
 static_assert(lateralTrimUsesBoundedTravel(), "Lateral corrections must respect distance and clearance limits");
 
+constexpr bool qrEntryPrefersAlignedLane()
+{
+    const Point parking = positionOf(START_1);
+    const Point aligned{QR_STOP.position.x, parking.y};
+    Point departure{};
+    if (!chooseQrLane(Map{}, parking, departure) || departure.x != aligned.x || departure.y != parking.y) return false;
+    if (!chooseQrLane(Map{}, parking, departure, 20) || departure.x != aligned.x + 20) return false;
+
+    const Obstacle edge{{aligned.x - 170, parking.y}, OBSTACLE_RADIUS_MM};
+    const Map restricted{&edge, 1};
+    if (restricted.translationClearBetween(parking, aligned) || !chooseQrLane(restricted, parking, departure))
+        return false;
+    const auto motion = travelBetween(departure, QR_STOP.position, START_FACING);
+    return departure.x > aligned.x && travelAllowed(motion) && motion.leftMm != 0 &&
+           restricted.translationClearBetween(parking, departure) && qrApproachClear(restricted, departure, QR_STOP.position);
+}
+static_assert(qrEntryPrefersAlignedLane(), "QR entry should use an aligned departure when possible and blend a clear lateral trim");
+
+constexpr bool singleTurnPath(const Path &path)
+{
+    return path.count == 4 && travelAllowed(travelBetween(path.nodes[0], path.nodes[1])) &&
+           routeLocationOf(path.nodes[1]) == routeLocationOf(path.nodes[2]) &&
+           facingOf(path.nodes[1]) != facingOf(path.nodes[2]) &&
+           travelAllowed(travelBetween(path.nodes[2], path.nodes[3]));
+}
+
+constexpr bool secondRawLegCanTrimAroundCorner()
+{
+    const auto from = nodeAtPosition(TEMPORARY_STOP.position, TEMPORARY_STOP.facing);
+    const auto to = nodeAtPosition(RAW_STOP.position, RAW_STOP.facing);
+    const Point corner{TEMPORARY_STOP.position.x, RAW_STOP.position.y};
+    const Obstacle edge{{corner.x - 245, corner.y}, 24};
+    const Map restricted{&edge, 1};
+    Path path;
+    if (restricted.turnClearAt(corner) || !planSingleTurn(restricted, from, to, path) ||
+        !singleTurnPath(path) || travelBetween(path.nodes[2], to).leftMm == 0) return false;
+    const auto aligned = nodeAtPosition(corner, TEMPORARY_STOP.facing);
+    if (!planSingleTurn(Map{}, aligned, to, path) || path.count != 3 ||
+        routeLocationOf(path.nodes[0]) != routeLocationOf(path.nodes[1])) return false;
+    const auto blocked = makeObstacles(std::array<ObstacleId, 1>{16});
+    return !planSingleTurn({blocked.data(), blocked.size()}, from, to, path) && path.count == 0;
+}
+static_assert(secondRawLegCanTrimAroundCorner(), "Use lateral correction to retain one turn, and reject a blocked one-turn route");
+
 constexpr Mission demonstration(Cell start)
 {
     Mission mission;
@@ -58,10 +102,21 @@ constexpr Mission demonstration(Cell start)
 constexpr bool safeMission(const Mission &mission, Cell start, const Map &map = DEMO_MAP)
 {
     const Cell handoff = parkingHandoff(start);
-    if (!map.translationClear(start, handoff) || !map.translationClear(handoff, start)) return false;
+    if (!map.translationClearBetween(positionOf(start), mission.departure) || !map.translationClear(handoff, start))
+        return false;
     const RouteNode origin = nodeAt(handoff, START_FACING);
     RouteNode at = origin;
-    for (std::size_t leg = 0; leg < LEG_COUNT; ++leg)
+    std::size_t firstLeg = 0;
+    if (mission.directQrApproach)
+    {
+        at = nodeAtPosition(QR_STOP.position, QR_STOP.facing);
+        const Path &qr = mission.legs[0];
+        if (qr.count != 1 || qr.nodes[0] != at || !map.turnClearAt(QR_STOP.position) ||
+            !travelAllowed(travelBetween(mission.departure, QR_STOP.position, START_FACING)) ||
+            !qrApproachClear(map, mission.departure, QR_STOP.position)) return false;
+        firstLeg = 1;
+    }
+    for (std::size_t leg = firstLeg; leg < LEG_COUNT; ++leg)
     {
         const Path &path = mission.legs[leg];
         const RouteNode goal = leg < WORK_STOP_COUNT
@@ -106,7 +161,7 @@ constexpr bool completesBothRounds(const Mission &mission, Cell start)
     for (std::size_t i = 0; i < mission.legs.size(); ++i)
     {
         const Path &path = mission.legs[i];
-        if (path.count < 2 || cellOf(path.nodes[path.count - 1]) != expected[i]) return false;
+        if (path.count == 0 || cellOf(path.nodes[path.count - 1]) != expected[i]) return false;
     }
     return true;
 }
@@ -174,8 +229,10 @@ constexpr bool gridRobotMission(uint8_t zone)
     const auto obstacles = obstaclesFromMask(input.mask());
     const auto map = obstacles.map();
     const Cell start = startCellForZone(zone);
-    return obstacles.count == 2 && !map.translationClearBetween(RAW_STOP.position, COARSE_STOP.position) &&
+    return obstacles.count == 2 && !map.sweptTranslationClear(RAW_STOP.position, COARSE_STOP.position) &&
            GridRobot::planMission(map, start, mission) && safeMission(mission, start, map) &&
+           mission.directQrApproach && mission.departure.x == QR_STOP.position.x + GridRobot::QR_APPROACH_LATERAL_TRIM_MM &&
+           singleTurnPath(mission.legs[GridRobot::SECOND_RAW_LEG]) &&
            completesBothRounds(mission, start);
 }
 static_assert(gridRobotMission(1) && gridRobotMission(2),
@@ -192,6 +249,7 @@ constexpr bool zoneOneWithObstacles8And20()
     Mission mission;
     return table.count == 2 && map.turnClear(COARSE_STOP.cell) &&
            GridRobot::planMission(map, START_1, mission) &&
+           !mission.directQrApproach &&
            safeMission(mission, START_1, map) && completesBothRounds(mission, START_1);
 }
 static_assert(zoneOneWithObstacles8And20(), "The reported screen settings must permit both rounds from zone one");
@@ -206,7 +264,7 @@ constexpr bool obstacleReplacementRecoversBlockedRoute()
         GridRobot::planMission(blocked.map(), START_1, mission)) return false;
     if (feedScreen(input, "\rOBS:0\r\n") != ScreenInput::Event::Obstacles) return false;
     const auto clear = obstaclesFromMask(input.mask());
-    return clear.count == 0 && clear.map().translationClearBetween(RAW_STOP.position, COARSE_STOP.position) &&
+    return clear.count == 0 && clear.map().sweptTranslationClear(RAW_STOP.position, COARSE_STOP.position) &&
            GridRobot::planMission(clear.map(), START_1, mission) && safeMission(mission, START_1, clear.map());
 }
 static_assert(obstacleReplacementRecoversBlockedRoute(), "A new obstacle table must replace a blocked map before planning");
@@ -234,13 +292,13 @@ constexpr bool obstacleForcesDetour()
         int distance = 0;
         for (std::size_t i = 1; i < p.count; ++i)
         {
-            const int forward = travelBetween(p.nodes[i - 1], p.nodes[i]).forwardMm;
-            distance += forward < 0 ? -forward : forward;
+            const auto travel = travelBetween(p.nodes[i - 1], p.nodes[i]);
+            distance += (travel.forwardMm < 0 ? -travel.forwardMm : travel.forwardMm) +
+                        (travel.leftMm < 0 ? -travel.leftMm : travel.leftMm);
         }
         return distance;
     };
-    return Map{}.translationClearBetween(raw, coarse) && !DEMO_MAP.translationClearBetween(raw, coarse) &&
-        travelMm(direct) == raw.y - coarse.y &&
+    return Map{}.sweptTranslationClear(raw, coarse) && !DEMO_MAP.sweptTranslationClear(raw, coarse) &&
         travelMm(START_1_DEMO.legs[2]) > travelMm(direct);
 }
 static_assert(obstacleForcesDetour(), "Raw to coarse must route around the obstacle rather than cross it");
@@ -283,7 +341,9 @@ constexpr bool headingWrapAndFreshness()
     if (degrees < 90.7f || degrees > 90.8f || heading.sequence() != 2 ||
         !heading.fresh(320, 300) || heading.fresh(321, 300)) return false;
     const double error = shortestAngle((-179.0 - 179.0) * PI_RAD / 180.0);
-    return error > 1.99 * PI_RAD / 180.0 && error < 2.01 * PI_RAD / 180.0;
+    const double reverseError = shortestAngle((179.0 + 179.0) * PI_RAD / 180.0);
+    return error > 1.99 * PI_RAD / 180.0 && error < 2.01 * PI_RAD / 180.0 &&
+           reverseError < -1.99 * PI_RAD / 180.0 && reverseError > -2.01 * PI_RAD / 180.0;
 }
 static_assert(headingWrapAndFreshness(), "IMU heading must unwrap, preserve the shortest turn, and time out across millis rollover");
 

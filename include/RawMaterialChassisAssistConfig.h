@@ -17,7 +17,7 @@ constexpr float MAX_APPROACH_MM = 100.0f; // 相对原停车点累计靠近上�
 #endif
 constexpr bool GRIP_AT_ASSIST_LIMIT = true; // 底盘/M6均到上限且识别到目标色时直接下降闭爪
 constexpr float OUTWARD_ERROR_PX = 15.0f; // dy*M6视觉方向符号大于此值才需要底盘靠近
-constexpr float VISION_DISTANCE_GAIN = 3.0f; // (剩余像素偏差*mm/像素)*本增益=本次期望靠近量
+constexpr float VISION_DISTANCE_GAIN = 2.0f; // (剩余像素偏差*mm/像素)*本增益=本次期望靠近量
 constexpr float MIN_STEP_MM = 2.0f;
 constexpr float MAX_STEP_MM = 50.0f; // 每次根据相机误差变化，非固定步长
 constexpr uint16_t CONFIRM_FRAMES = 3;

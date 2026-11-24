@@ -135,9 +135,9 @@ constexpr Facing START_FACING = Facing::North;
 constexpr int PARKING_SIDE_SHIFT_MM = 120;
 static_assert(PARKING_SIDE_SHIFT_MM > 0, "Parking shift must move toward the inner lane");
 
-constexpr Point QR_POSITION{2130, 1230};
+constexpr Point QR_POSITION{2030, 1170};
 constexpr Point RAW_POSITION{1230, 2135};
-constexpr Point COARSE_POSITION{1230, 390};
+constexpr Point COARSE_POSITION{1200, 390};
 constexpr Point TEMPORARY_POSITION{390, 1245};
 
 constexpr Point shiftedParkingPosition(Point parking)
