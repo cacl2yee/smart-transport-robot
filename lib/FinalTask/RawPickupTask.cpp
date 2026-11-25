@@ -20,6 +20,8 @@ enum class RawPickupTravelState : uint8_t
     Failed
 };
 RawPickupTravelState rawPickupTravelState = RawPickupTravelState::None;
+bool rawArrivalCameraStarted = false;
+uint32_t rawArrivalCameraStartedAt = 0;
 }
 
 void FinalTask_BeginRawPickupTravel()
@@ -27,7 +29,7 @@ void FinalTask_BeginRawPickupTravel()
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
         ArmActionConfig::RawPick::MOTION);
     setTimeCoefficient(Config::PICKUP_TIME_COEFFICIENT);
-    // 相机留到原料区初始化，避免行驶中等待相机复位；不改变储料盘角度。
+    // 控制对象可提前绑定，相机由到站停车事件启动。
     if (!preparePickupHardwareForFinalTask(false))
     {
         rawPickupTravelState = RawPickupTravelState::Failed;
@@ -44,11 +46,37 @@ bool FinalTask_RawPickupTravelReady()
     return rawPickupTravelState == RawPickupTravelState::Ready;
 }
 
+void FinalTask_BeginRawArrivalColorMemory(const uint8_t colors[3])
+{
+    if (!RawMaterialMemoryConfig::ENABLED) return;
+    rawMaterialMemory.reset(colors);
+    rawMaterialTracker.reset();
+    camera.start();
+    camera.discard();
+    rawArrivalCameraStartedAt = millis();
+    rawArrivalCameraStarted = true;
+    publishRawMaterialMemory();
+}
+
+void FinalTask_ServiceRawArrivalColorMemory()
+{
+    if (!rawArrivalCameraStarted) return;
+    if (millis() - rawArrivalCameraStartedAt < Config::CAMERA_STARTUP_MS)
+    {
+        camera.discard();
+        return;
+    }
+
+    VisionFrame frame;
+    if (camera.poll(frame)) observeRawMaterialMemory(frame);
+}
+
 void FinalTask_BeginRawAreaArmReset()
 {
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
         ArmActionConfig::RawReset::MOTION);
     rawPickupTravelState = RawPickupTravelState::None;
+    rawArrivalCameraStarted = false;
     setTimeCoefficient(ArmActionConfig::RawReset::TIME_COEFFICIENT);
     camera.stop();
     Serial.println("RAW EXIT: start M5/M6/M7 reset while chassis departs");
@@ -105,21 +133,26 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
 
     Serial.println("=== FINAL TASK: RAW PICKUP START ===");
     const bool hardwarePreparedDuringTravel = FinalTask_RawPickupTravelReady();
+    const bool preserveArrivalColors = rawArrivalCameraStarted;
+    rawArrivalCameraStarted = false;
     if (rawPickupTravelState == RawPickupTravelState::Failed)
     {
         rawPickupTravelState = RawPickupTravelState::None;
         return false;
     }
-    if (hardwarePreparedDuringTravel)
-    {
-        // 途中已绑定原料控制对象且M7保持最高位，到站只初始化相机。
-        camera.initialize();
-    }
-    else if (!preparePickupHardwareForFinalTask())
+    if (!hardwarePreparedDuringTravel && !preparePickupHardwareForFinalTask(false))
     {
         Serial.println("FINAL RAW ERROR: controller preparation failed");
         return false;
     }
+    if (preserveArrivalColors)
+    {
+        const uint32_t startupElapsed = millis() - rawArrivalCameraStartedAt;
+        if (startupElapsed < Config::CAMERA_STARTUP_MS)
+            delay(Config::CAMERA_STARTUP_MS - startupElapsed);
+        camera.discard();
+    }
+    else camera.initialize();
     // 消耗本次途中准备标志；三件物料均由同一高位识别流程处理。
     rawPickupTravelState = RawPickupTravelState::None;
 
@@ -141,7 +174,7 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
     pickupReferenceValid = false;
     pickupReferenceBaseAngle = 0.0f;
     pickupReferenceHorizontalPosition = 0.0f;
-    beginRawMaterialMemory(colors);
+    beginRawMaterialMemory(colors, preserveArrivalColors);
     preserveArmPoseBetweenMaterials = true;
 
     bool passed = true;

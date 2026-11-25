@@ -13,8 +13,8 @@ class Navigator
 public:
     explicit Navigator(Chassis &chassis) : chassis_(chassis) {}
 
-    bool prepare(const GridChassisTest::Map &map, GridChassisTest::Cell start);
-    bool planReady() const { return GridChassisTest::validCell(parking_); }
+    bool prepare(const GridChassisTest::Map &map, uint8_t zone);
+    bool planReady() const { return grid_ != nullptr; }
     bool replanQrDeparture(const GridChassisTest::Map &map, float x, float y);
     bool startLeg(std::size_t leg, float x, float y, uint32_t sequence);
     Progress service(float yaw, uint32_t sequence, float &x, float &y);
@@ -30,7 +30,7 @@ private:
 
     Chassis &chassis_;
     GridChassisTest::Mission mission_;
-    GridChassisTest::Cell parking_ = GridChassisTest::NO_CELL;
+    const GridChassisTest::RouteGrid *grid_ = nullptr;
     float qrStartX_ = 0, qrStartY_ = 0;
     bool qrDepartureReplanned_ = false;
     float qrStartCorrectionLimitRad_ = 0;

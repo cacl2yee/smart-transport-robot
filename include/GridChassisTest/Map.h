@@ -3,6 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include "Zone1Map.h"
+#include "Zone2Map.h"
 
 namespace GridChassisTest
 {
@@ -14,9 +16,9 @@ constexpr int CELL_MM = FIELD_MM / SIDE;
 constexpr std::size_t CELL_COUNT = SIDE * SIDE;
 static_assert(FIELD_MM % SIDE == 0 && CELL_COUNT < UINT16_MAX, "Invalid grid dimensions");
 
-struct Point { int x, y; };
 struct Box { int minX, minY, maxX, maxY; };
 struct Obstacle { Point center; int radius; };
+constexpr Box FIELD_BOUNDS{0, 0, FIELD_MM, FIELD_MM};
 
 // 原点在左下，X 向右，Y 向上。行列从 0 开始，格号从 1 开始。
 constexpr Cell cellAt(int column, int row)
@@ -138,44 +140,33 @@ constexpr Point bodyHalfExtents(Facing facing)
                                      : Point{BODY_HALF_WIDTH_MM, BODY_HALF_LENGTH_MM};
 }
 
-constexpr Point START_1_POSITION{2250, 2250};
-constexpr Point START_2_POSITION{2250, 120};
-constexpr Cell START_1 = cellContaining(START_1_POSITION);
-constexpr Cell START_2 = cellContaining(START_2_POSITION);
-constexpr Cell startCellForZone(uint8_t zone)
-{
-    if (zone == 1) return START_1;
-    if (zone == 2) return START_2;
-    return NO_CELL;
-}
 constexpr Facing START_FACING = Facing::North;
 // 仅出发与最终入位横移。切到有转向净空的内侧列后才执行规划路径。
 constexpr int PARKING_SIDE_SHIFT_MM = 120;
 static_assert(PARKING_SIDE_SHIFT_MM > 0, "Parking shift must move toward the inner lane");
-
-constexpr Point QR_POSITION{2030, 1170};
-constexpr Point RAW_POSITION{1190, 2125};
-constexpr Point COARSE_POSITION{1190, 390};
-constexpr Point TEMPORARY_POSITION{360, 1245};
 
 constexpr Point shiftedParkingPosition(Point parking)
 {
     return {parking.x - PARKING_SIDE_SHIFT_MM, parking.y};
 }
 
-// 行列采用首个标定坐标，其余采用格中心。标定格另外保存精确停车坐标。
-constexpr Point CALIBRATED_POSITIONS[]{
-    START_1_POSITION, START_2_POSITION,
-    shiftedParkingPosition(START_1_POSITION), shiftedParkingPosition(START_2_POSITION),
-    QR_POSITION, RAW_POSITION, COARSE_POSITION, TEMPORARY_POSITION,
-};
+constexpr Box parkingFieldBounds(Point parking)
+{
+    const Point half = bodyHalfExtents(START_FACING);
+    const Box footprint{parking.x - half.x, parking.y - half.y, parking.x + half.x, parking.y + half.y};
+    return {footprint.minX < 0 ? footprint.minX : 0, footprint.minY < 0 ? footprint.minY : 0,
+            footprint.maxX > FIELD_MM ? footprint.maxX : FIELD_MM,
+            footprint.maxY > FIELD_MM ? footprint.maxY : FIELD_MM};
+}
 
-constexpr auto planningAxis(bool horizontal)
+// 行列采用首个标定坐标，其余采用格中心。标定格另外保存精确停车坐标。
+using CalibratedPositions = std::array<Point, 6>;
+constexpr auto planningAxis(const CalibratedPositions &positions, bool horizontal)
 {
     std::array<int, SIDE> coordinates{};
     std::array<bool, SIDE> calibrated{};
     for (int i = 0; i < SIDE; ++i) coordinates[i] = i * CELL_MM + CELL_MM / 2;
-    for (const Point point : CALIBRATED_POSITIONS)
+    for (const Point point : positions)
     {
         const int value = horizontal ? point.x : point.y;
         if (value < 0 || value >= FIELD_MM) continue;
@@ -186,30 +177,6 @@ constexpr auto planningAxis(bool horizontal)
     }
     return coordinates;
 }
-constexpr auto PLANNING_X = planningAxis(true);
-constexpr auto PLANNING_Y = planningAxis(false);
-constexpr Point positionOf(Cell cell)
-{
-    for (const Point point : CALIBRATED_POSITIONS)
-        if (cell == cellContaining(point)) return point;
-    return {PLANNING_X[columnOf(cell)], PLANNING_Y[rowOf(cell)]};
-}
-
-constexpr bool calibratedPositionsFitGrid()
-{
-    for (const Point expected : CALIBRATED_POSITIONS)
-    {
-        if (!validCell(cellContaining(expected))) return false;
-    }
-    return true;
-}
-static_assert(calibratedPositionsFitGrid(), "Each calibrated position must be inside the field");
-
-constexpr Cell parkingHandoff(Cell parking)
-{
-    return validCell(parking) ? cellContaining(shiftedParkingPosition(positionOf(parking))) : NO_CELL;
-}
-
 struct Stop
 {
     const char *name;
@@ -217,20 +184,47 @@ struct Stop
     Facing facing;
     Cell cell = cellContaining(position);
 };
-// 车体中心停在灰色车道上的工作位置。朝向沿用本项目各区的工作方向。
-constexpr Stop QR_STOP{"QR", QR_POSITION, Facing::North};
-constexpr Stop RAW_STOP{"RAW", RAW_POSITION, Facing::West};
-constexpr Stop COARSE_STOP{"COARSE", COARSE_POSITION, Facing::East};
-constexpr Stop TEMPORARY_STOP{"TEMPORARY", TEMPORARY_POSITION, Facing::South};
-
-// 出发后只停一次二维码区，两轮共用同一组工作格，第二轮暂存结束后才回起点。
-constexpr Stop WORK_STOPS[] = {
-    QR_STOP,
-    RAW_STOP, COARSE_STOP, TEMPORARY_STOP,
-    RAW_STOP, COARSE_STOP, TEMPORARY_STOP,
-};
-constexpr std::size_t WORK_STOP_COUNT = sizeof(WORK_STOPS) / sizeof(WORK_STOPS[0]);
+constexpr std::size_t WORK_STOP_COUNT = 7;
 constexpr std::size_t LEG_COUNT = WORK_STOP_COUNT + 1;
+
+struct MapLayout
+{
+    Point parking, handoff;
+    CalibratedPositions calibratedPositions;
+    std::array<int, SIDE> planningX, planningY;
+    std::array<Stop, WORK_STOP_COUNT> workStops;
+
+    constexpr explicit MapLayout(const MapPositions &positions)
+        : parking(positions.parking), handoff(shiftedParkingPosition(parking)),
+          calibratedPositions{parking, handoff, positions.qr, positions.raw, positions.coarse, positions.temporary},
+          planningX(planningAxis(calibratedPositions, true)), planningY(planningAxis(calibratedPositions, false)),
+          workStops{{{"QR", positions.qr, Facing::North},
+                     {"RAW", positions.raw, Facing::West},
+                     {"COARSE", positions.coarse, Facing::East},
+                     {"TEMPORARY", positions.temporary, Facing::South},
+                     {"RAW", positions.raw, Facing::West},
+                     {"COARSE", positions.coarse, Facing::East},
+                     {"TEMPORARY", positions.temporary, Facing::South}}} {}
+
+    constexpr Point positionOf(Cell cell) const
+    {
+        for (const Point point : calibratedPositions)
+            if (cell == cellContaining(point)) return point;
+        return {planningX[columnOf(cell)], planningY[rowOf(cell)]};
+    }
+
+    constexpr bool positionsFitField() const
+    {
+        for (const Point point : calibratedPositions)
+            if (!validCell(cellContaining(point))) return false;
+        return true;
+    }
+};
+
+inline constexpr MapLayout ZONE_1_LAYOUT{Zone1Map::POSITIONS};
+inline constexpr MapLayout ZONE_2_LAYOUT{Zone2Map::POSITIONS};
+static_assert(ZONE_1_LAYOUT.positionsFitField() && ZONE_2_LAYOUT.positionsFitField(),
+              "Each calibrated position must be inside the field");
 
 constexpr Box expanded(Box box, int mm)
 {
@@ -254,10 +248,11 @@ struct Map
     std::size_t obstacleCount = 0;
 
     // 调用方没有车头朝向时，用包住两种轴向轮廓的正方形检查。
-    constexpr bool translationClear(Cell from, Cell to, Point half = {BODY_MAX_HALF_MM, BODY_MAX_HALF_MM}) const
+    constexpr bool translationClear(Cell from, Cell to, Point half = {BODY_MAX_HALF_MM, BODY_MAX_HALF_MM},
+                                    const MapLayout &layout = ZONE_1_LAYOUT) const
     {
         if (!validCell(from) || !validCell(to)) return false;
-        return translationClearBetween(positionOf(from), positionOf(to), half);
+        return translationClearBetween(layout.positionOf(from), layout.positionOf(to), half);
     }
 
     constexpr bool translationClearBetween(Point a, Point b, Point half = {BODY_MAX_HALF_MM, BODY_MAX_HALF_MM}) const
@@ -266,12 +261,13 @@ struct Map
         return sweptTranslationClear(a, b, half);
     }
 
-    constexpr bool sweptTranslationClear(Point a, Point b, Point half = {BODY_MAX_HALF_MM, BODY_MAX_HALF_MM}) const
+    constexpr bool sweptTranslationClear(Point a, Point b, Point half = {BODY_MAX_HALF_MM, BODY_MAX_HALF_MM},
+                                         Box bounds = FIELD_BOUNDS) const
     {
         const Box sweep{(a.x < b.x ? a.x : b.x) - half.x, (a.y < b.y ? a.y : b.y) - half.y,
                         (a.x > b.x ? a.x : b.x) + half.x, (a.y > b.y ? a.y : b.y) + half.y};
-        // 启停区紧邻场地边界，允许理论车体轮廓贴边。禁行区和障碍另留 CLEARANCE_MM。
-        if (sweep.minX < 0 || sweep.minY < 0 || sweep.maxX > FIELD_MM || sweep.maxY > FIELD_MM)
+        if (sweep.minX < bounds.minX || sweep.minY < bounds.minY ||
+            sweep.maxX > bounds.maxX || sweep.maxY > bounds.maxY)
             return false;
         for (const Box &area : NO_DRIVE_AREAS)
             if (overlaps(sweep, expanded(area, CLEARANCE_MM))) return false;
@@ -284,9 +280,9 @@ struct Map
         return true;
     }
 
-    constexpr bool turnClear(Cell cell) const
+    constexpr bool turnClear(Cell cell, const MapLayout &layout = ZONE_1_LAYOUT) const
     {
-        return validCell(cell) && turnClearAt(positionOf(cell));
+        return validCell(cell) && turnClearAt(layout.positionOf(cell));
     }
 
     constexpr bool turnClearAt(Point p) const

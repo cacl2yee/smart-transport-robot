@@ -28,7 +28,8 @@ ScreenInput screenInput;
 enum class State { Ready, DriverReset, DriverSettle, DepartureShift, Travel, Turning, WorkHeading, Dwell, ParkingShift, Complete, Stopped };
 State state = State::Ready;
 Mission mission;
-Cell startCell = NO_CELL;
+uint8_t startZone = 0;
+const RouteGrid *activeGrid = nullptr;
 bool missionReady = false;
 std::size_t legIndex = 0, pathIndex = 0;
 uint32_t stateSince = 0;
@@ -191,7 +192,7 @@ bool serviceHeadingCorrection(uint32_t now)
 
 void dwell()
 {
-    const auto &goal = WORK_STOPS[legIndex];
+    const auto &goal = activeGrid->layout.workStops[legIndex];
     Serial.print("WORK_STOP "); Serial.print(goal.name);
     Serial.print(" cell="); Serial.print(goal.cell);
     Serial.print(" yaw_deg="); Serial.print(yawDeg(goal.facing));
@@ -212,7 +213,7 @@ void advanceSegment()
             startHeadingCorrection(facingOf(next));
             return;
         }
-        const auto travel = travelBetween(current, next);
+        const auto travel = travelBetween(current, next, *activeGrid);
         if (!travelAllowed(travel)) { stop("INVALID_FORWARD_SEGMENT"); return; }
         ++pathIndex;
         const auto facing = facingOf(current);
@@ -228,18 +229,18 @@ void advanceSegment()
     }
     // 末步若已原地转向，就已用新帧确认过工作航向；直线驶入后再测一次。
     if (pathIndex > 0 && routeLocationOf(path.nodes[pathIndex - 1]) == routeLocationOf(path.nodes[pathIndex])) dwell();
-    else startHeadingCorrection(WORK_STOPS[legIndex].facing, State::WorkHeading);
+    else startHeadingCorrection(activeGrid->layout.workStops[legIndex].facing, State::WorkHeading);
 }
 
 void startLeg()
 {
     const Path &path = mission.legs[legIndex];
     Serial.print("PATH "); Serial.print(legIndex + 1);
-    Serial.print(' '); Serial.print(legIndex < WORK_STOP_COUNT ? WORK_STOPS[legIndex].name : "RETURN");
+    Serial.print(' '); Serial.print(legIndex < WORK_STOP_COUNT ? activeGrid->layout.workStops[legIndex].name : "RETURN");
     for (std::size_t i = 0; i < path.count; ++i)
     {
         Serial.print(i == 0 ? ' ' : '-');
-        Serial.print(cellOf(path.nodes[i]));
+        Serial.print(cellOf(path.nodes[i], *activeGrid));
         Serial.print('@'); Serial.print(yawDeg(facingOf(path.nodes[i])));
     }
     Serial.println();
@@ -253,7 +254,7 @@ void startRun()
     {
         Serial.print("START_IGNORED ");
         Serial.println(!screenInput.obstaclesReceived() ? "WAIT_OBS" :
-                       startCell == NO_CELL ? "WAIT_SEL" : "NO_SAFE_MISSION_PATH");
+                       !activeGrid ? "WAIT_SEL" : "NO_SAFE_MISSION_PATH");
         return;
     }
     legIndex = 0;
@@ -267,7 +268,7 @@ void showZoneStatus(const char *status)
 {
     char command[40];
     std::snprintf(command, sizeof(command), "t1.txt=\"ZONE%d %s\"\xff\xff\xff",
-                  startCell == START_1 ? 1 : 2, status);
+                  startZone, status);
     screenSerial.print(command);
 }
 
@@ -281,20 +282,22 @@ void planScreenMission()
         return;
     }
     const auto obstacles = obstaclesFromMask(screenInput.mask());
-    missionReady = planMission(obstacles.map(), startCell, mission);
+    missionReady = activeGrid && planMission(obstacles.map(), *activeGrid, mission);
     if (!missionReady)
     {
         Serial.println("NO_SAFE_MISSION_PATH");
         showZoneStatus("NO PATH");
         return;
     }
-    Serial.print("GRID_PLAN_READY start_cell="); Serial.println(startCell);
+    Serial.print("GRID_PLAN_READY start_cell="); Serial.println(cellContaining(activeGrid->layout.parking));
     showZoneStatus("READY");
 }
 
 void selectStartZone(uint8_t zone)
 {
-    startCell = startCellForZone(zone);
+    activeGrid = routeGridForZone(zone);
+    if (!activeGrid) return;
+    startZone = zone;
     Serial.print("Selected start zone: "); Serial.println(zone);
     screenSerial.print("page run\xff\xff\xff");
     showZoneStatus("SELECTED");
@@ -315,7 +318,7 @@ void pollScreen()
         {
         case ScreenInput::Event::Obstacles:
             Serial.print("OBS mask="); Serial.println(screenInput.mask());
-            if (startCell != NO_CELL) planScreenMission();
+            if (activeGrid) planScreenMission();
             break;
         case ScreenInput::Event::InvalidObstacles:
             Serial.println("OBS_INVALID");
@@ -336,6 +339,7 @@ void printGrid()
 {
     const auto obstacles = obstaclesFromMask(screenInput.mask());
     const Map map = obstacles.map();
+    const auto &layout = activeGrid ? activeGrid->layout : ZONE_1_LAYOUT;
     if (screenInput.obstaclesReceived())
     {
         Serial.print("OBS mask="); Serial.println(screenInput.mask());
@@ -363,9 +367,9 @@ void printGrid()
         for (int column = 0; column < SIDE; ++column)
         {
             const Cell cell = cellAt(column, row);
-            char marker = map.translationClear(cell, cell) ? '.' : '#';
-            if (cell == START_1 || cell == START_2) marker = 'S';
-            for (const auto &work : WORK_STOPS) if (work.cell == cell) marker = 'W';
+            char marker = map.translationClear(cell, cell, {BODY_MAX_HALF_MM, BODY_MAX_HALF_MM}, layout) ? '.' : '#';
+            if (cell == cellContaining(layout.parking)) marker = 'S';
+            for (const auto &work : layout.workStops) if (work.cell == cell) marker = 'W';
             Serial.print(cell); Serial.print(marker); Serial.print(' ');
         }
         Serial.println();
@@ -424,7 +428,8 @@ void serviceState()
                 Serial.println("COMPLETE returned to start cell");
                 screenSerial.print("t1.txt=\"COMPLETE\"\xff\xff\xff");
                 screenInput = ScreenInput{};
-                startCell = NO_CELL;
+                startZone = 0;
+                activeGrid = nullptr;
                 missionReady = false;
             }
             break;

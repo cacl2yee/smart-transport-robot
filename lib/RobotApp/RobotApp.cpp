@@ -46,7 +46,7 @@ GridRobot::Navigator gridNavigator(chassis);
 GridChassisTest::ScreenInput gridScreenInput;
 static_assert(ROUTE_COUNT == GridChassisTest::LEG_COUNT, "The grid and task routes must have the same stops");
 constexpr float activeQrSearchDistanceMm = GridRobot::QR_SEARCH_DISTANCE_MM;
-constexpr float qrSearchPositionScale = GridChassisTest::PositionConfig::scaleFor(GridChassisTest::QR_STOP.facing);
+constexpr float qrSearchPositionScale = GridChassisTest::PositionConfig::scaleFor(GridChassisTest::START_FACING);
 uint32_t gridImuSampleAt = 0;
 float qrSearchOriginForwardMm = 0.0f;
 bool qrSearchBraking = false;
@@ -181,7 +181,7 @@ bool prepareGridPlan(uint8_t zone)
         return false;
     }
     const auto obstacles = GridChassisTest::obstaclesFromMask(gridScreenInput.mask());
-    if (!gridNavigator.prepare(obstacles.map(), GridChassisTest::startCellForZone(zone)))
+    if (!gridNavigator.prepare(obstacles.map(), zone))
     {
         Serial.println("NO_SAFE_MISSION_PATH");
         showGridPlanBlock();
@@ -293,7 +293,7 @@ void selectStartZone(uint8_t zone)
     }
 
 #ifdef ROBOT_GRID_CHASSIS
-    const auto start = GridChassisTest::positionOf(GridChassisTest::startCellForZone(zone));
+    const auto start = GridChassisTest::routeGridForZone(zone)->layout.parking;
     Current_X = start.x;
     Current_Y = start.y;
 #else
@@ -638,6 +638,7 @@ void prepareM7ForNextWorkArea(RoutePointId leavingPoint)
 }
 
 void beginWorkAreaTaskAfterArrival(RoutePointId point);
+TaskPlanner::AreaPlan rawPlanForBatch(uint8_t batch);
 #ifdef ROBOT_GRID_CHASSIS
 void beginStraightDepartureToNextPoint();
 #endif
@@ -661,6 +662,13 @@ bool prepareWorkAreaHardwareOnArrival(RoutePointId point)
 
 void finishRoutePointArrival()
 {
+    if (ROUTE[routeIndex].point == POINT_RAW && ENABLE_VISION_PICKUP && armHardwareReady)
+    {
+        // 本次到站尚未计数，直接取即将抓取的批次。
+        const auto batch = min<uint8_t>(workAreaVisitCount[0], TaskPlanner::SECOND_BATCH_INDEX);
+        const auto plan = rawPlanForBatch(batch);
+        arm.beginRawArrivalColorMemory(taskCodeReady ? plan.colors : nullptr);
+    }
     if (ROUTE[routeIndex].point == POINT_FINISH)
     {
         // 终点保留实际漂移角度，不执行航向校准。
@@ -966,7 +974,7 @@ void beginStraightDepartureToNextPoint()
 #ifdef ROBOT_GRID_CHASSIS
 void recordGridQrSearchPosition()
 {
-    const auto &qr = GridChassisTest::QR_STOP;
+    const auto &qr = GridChassisTest::routeGridForZone(selectedStartZone)->layout.workStops[0];
     const auto direction = GridChassisTest::directionOf(qr.facing);
     qrCenterSearchOffsetMm = (chassis.forwardMotorPositionMm() - qrSearchOriginForwardMm) / qrSearchPositionScale;
     Current_X = qr.position.x + direction.x * qrCenterSearchOffsetMm;
@@ -1029,12 +1037,17 @@ void showRawMaterialMemory(const RawMaterialMemory::Snapshot &memory)
     Serial_TJCHMI.print(command.data);
 }
 
-bool grabCurrentRawBatch()
+TaskPlanner::AreaPlan rawPlanForBatch(uint8_t batch)
 {
-    const uint8_t batch = min<uint8_t>(workAreaVisitCount[0] - 1, 1);
     const TaskPlanner::TaskCode task =
         TaskPlanner::fromLegacyArrays(qr_int_str, qr_position);
-    const TaskPlanner::AreaPlan plan = TaskPlanner::makeRawPlan(task, batch);
+    return TaskPlanner::makeRawPlan(task, batch);
+}
+
+bool grabCurrentRawBatch()
+{
+    const uint8_t batch = min<uint8_t>(workAreaVisitCount[0] - 1, TaskPlanner::SECOND_BATCH_INDEX);
+    const auto plan = rawPlanForBatch(batch);
     Serial.print("RAW PICK ORDER: QR group ");
     Serial.print(batch == TaskPlanner::FIRST_BATCH_INDEX ? 1 : 3);
     Serial.print(", colors=");
@@ -1112,6 +1125,9 @@ void RobotApp_Loop()
     chassis.service();
     arm.service();
     updateQrScanner();
+    if (ENABLE_VISION_PICKUP && routeIndex < ROUTE_COUNT &&
+        ROUTE[routeIndex].point == POINT_RAW && motorsStopped())
+        arm.serviceRawArrivalColorMemory();
 #ifndef ROBOT_GRID_CHASSIS
     updateImu();
 #endif

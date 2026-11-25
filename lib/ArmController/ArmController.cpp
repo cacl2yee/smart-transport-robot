@@ -12,6 +12,8 @@ void ArmController::service() { FinalTask_ServiceArmReset(); }
 bool ArmController::resetComplete() const { return FinalTask_ArmResetComplete(); }
 void ArmController::beginRawAreaTravel() { FinalTask_BeginRawAreaTravel(); }
 bool ArmController::rawPickupTravelReady() const { return FinalTask_RawPickupTravelReady(); }
+void ArmController::beginRawArrivalColorMemory(const uint8_t colors[3]) { FinalTask_BeginRawArrivalColorMemory(colors); }
+void ArmController::serviceRawArrivalColorMemory() { FinalTask_ServiceRawArrivalColorMemory(); }
 void ArmController::beginDigitAreaTravel(bool reuseCoordinates,
                                          float scanPosition)
 {

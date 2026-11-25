@@ -36,6 +36,11 @@ constexpr bool earlyMemorySurvivesReferenceLock()
         !positions(memory.snapshot(), 3, 2, 4) || !memory.snapshot().next.inferred ||
         memory.snapshot().referenceValid || memory.beginPickup()) return false;
 
+    memory.observe(3, 0, 0, 300);
+    memory.observe(3, 0, 0, 330);
+    memory.discardUnconfirmedObservation();
+    if (memory.observe(3, 0, 0, 360) || !positions(memory.snapshot(), 3, 2, 4)) return false;
+
     // 相机固定坐标时又看到蓝色，即使中间漏掉一色，也保留已学到的三色顺序。
     if (!memory.fixReference(3, 123, 30) || !memory.snapshot().referenceValid ||
         !positions(memory.snapshot(), 4, 3, 2) || !memory.snapshot().previous.inferred ||
@@ -45,6 +50,18 @@ constexpr bool earlyMemorySurvivesReferenceLock()
         memory.snapshot().previous.picked && !memory.pickupPending();
 }
 static_assert(earlyMemorySurvivesReferenceLock(), "Fixing the first pose aligns the learned order and keeps pickup transactional");
+
+constexpr bool arrivalMemoryAcceptsTaskColorsLater()
+{
+    PickupMemory memory;
+    memory.reset();
+    if (!confirm(memory, 3, 100) || !confirm(memory, 2, 200) ||
+        !positions(memory.snapshot(), 3, 2, 0)) return false;
+    memory.setBatchColors(colors);
+    return positions(memory.snapshot(), 3, 2, 4) && memory.snapshot().next.inferred &&
+           !memory.snapshot().referenceValid;
+}
+static_assert(arrivalMemoryAcceptsTaskColorsLater(), "A late QR palette fills the third color without resetting arrival observations");
 
 constexpr bool pickupDoesNotWaitForMemory()
 {

@@ -10,29 +10,28 @@ constexpr std::size_t SECOND_RAW_LEG = 4;
 static_assert(QR_APPROACH_LATERAL_TRIM_MM >= 0 &&
               QR_APPROACH_LATERAL_TRIM_MM <= GridChassisTest::MAX_LATERAL_TRIM_MM,
               "QR approach trim must fit the grid lateral travel limit");
-static_assert(GridChassisTest::WORK_STOPS[SECOND_RAW_LEG - 1].cell == GridChassisTest::TEMPORARY_STOP.cell &&
-              GridChassisTest::WORK_STOPS[SECOND_RAW_LEG].cell == GridChassisTest::RAW_STOP.cell,
-              "The single-turn leg must connect the first temporary stop to the second raw stop");
-
-constexpr bool workMovementsClear(const GridChassisTest::Map &map)
+constexpr bool workMovementsClear(const GridChassisTest::Map &map,
+                                  const GridChassisTest::MapLayout &layout = GridChassisTest::ZONE_1_LAYOUT)
 {
     using namespace GridChassisTest;
-    const Point qr = QR_STOP.position;
-    const Point direction = directionOf(QR_STOP.facing);
+    const auto &qrStop = layout.workStops[0];
+    const auto &rawStop = layout.workStops[FIRST_RAW_LEG];
+    const Point qr = qrStop.position;
+    const Point direction = directionOf(qrStop.facing);
     const int qrDx = direction.x * QR_SEARCH_DISTANCE_MM;
     const int qrDy = direction.y * QR_SEARCH_DISTANCE_MM;
-    const Point raw = RAW_STOP.position;
+    const Point raw = rawStop.position;
     return map.translationClearBetween({qr.x - qrDx, qr.y - qrDy}, {qr.x + qrDx, qr.y + qrDy},
-                                       bodyHalfExtents(QR_STOP.facing)) &&
+                                       bodyHalfExtents(qrStop.facing)) &&
            map.translationClearBetween(raw, {raw.x + RAW_APPROACH_DIRECTION_X * RAW_APPROACH_LIMIT_MM,
                                              raw.y + RAW_APPROACH_DIRECTION_Y * RAW_APPROACH_LIMIT_MM},
-                                       bodyHalfExtents(RAW_STOP.facing));
+                                       bodyHalfExtents(rawStop.facing));
 }
 
-constexpr bool planMission(const GridChassisTest::Map &map, GridChassisTest::Cell start,
+constexpr bool planMission(const GridChassisTest::Map &map, const GridChassisTest::RouteGrid &grid,
                            GridChassisTest::Mission &mission)
 {
-    return workMovementsClear(map) && GridChassisTest::planMission(map, start, mission, SECOND_RAW_LEG, true,
+    return workMovementsClear(map, grid.layout) && GridChassisTest::planMission(map, grid, mission, SECOND_RAW_LEG, true,
                                                                   QR_APPROACH_LATERAL_TRIM_MM);
 }
 }

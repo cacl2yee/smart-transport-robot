@@ -22,9 +22,11 @@ public:
     bool beginBaseResetOnly();
     void service();
     bool resetComplete() const;
-    // 去原料区途中异步下降M7到识别高度；到站识别后再下降夹取。
+    // 在去原料区的路上准备控制对象。
     void beginRawAreaTravel();
     bool rawPickupTravelReady() const;
+    void beginRawArrivalColorMemory(const uint8_t colors[3]);
+    void serviceRawArrivalColorMemory();
     // 离开原料区/粗加工区后，复位结束即在行驶中准备下一次识别姿态。
     // scanPositionTenthMm为M7下降深度，负值使用普通数字区识别位置。
     // 第二轮暂存区固定预转向2号环物料。
