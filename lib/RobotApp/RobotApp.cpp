@@ -193,9 +193,7 @@ bool prepareGridPlan(uint8_t zone)
 
 void stopGridChassis(const char *reason)
 {
-    AccelStepper *const wheels[] = {&stepper1, &stepper2, &stepper3, &stepper4};
-    for (auto *wheel : wheels) wheel->setCurrentPosition(wheel->currentPosition());
-    CarState = IDLE;
+    chassis.stopImmediately();
     Serial.print("GRID STOP "); Serial.println(reason);
     Serial_TJCHMI.print("t1.txt=\"GRID ERR\"\xff\xff\xff");
     moveState = GRID_CHASSIS_ERROR;

@@ -14,6 +14,7 @@ public:
     void service();
     bool isIdle() const;
     void brake();
+    void stopImmediately();
 
     // 依四轮脉冲估算车身纵向累计位移。场地补偿由调用方换算。
     float forwardMotorPositionMm() const;

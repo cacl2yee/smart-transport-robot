@@ -9,8 +9,19 @@
 #endif
 // [实机必调] 底盘驱动器引脚，必须与主控接线逐项核对。
 #define LED PA15
-#define enPin PE13 // 共同的使能引脚
 #define motorInterfaceType 1
+#ifdef ROBOT_GRID_CHASSIS
+constexpr uint8_t enPin = GridChassisTest::Config::ENABLE_PIN;
+constexpr uint8_t dirPin1 = GridChassisTest::Config::DIR_PINS[0];
+constexpr uint8_t stepPin1 = GridChassisTest::Config::STEP_PINS[0];
+constexpr uint8_t dirPin2 = GridChassisTest::Config::DIR_PINS[1];
+constexpr uint8_t stepPin2 = GridChassisTest::Config::STEP_PINS[1];
+constexpr uint8_t dirPin3 = GridChassisTest::Config::DIR_PINS[2];
+constexpr uint8_t stepPin3 = GridChassisTest::Config::STEP_PINS[2];
+constexpr uint8_t dirPin4 = GridChassisTest::Config::DIR_PINS[3];
+constexpr uint8_t stepPin4 = GridChassisTest::Config::STEP_PINS[3];
+#else
+#define enPin PE13 // 共同的使能引脚
 #define dirPin1 PD6
 #define stepPin1 PD4
 #define dirPin2 PE9
@@ -19,6 +30,7 @@
 #define stepPin3 PD15
 #define dirPin4 PC3_C
 #define stepPin4 PA1
+#endif
 
 // 底盘机械与驱动参数
 #define D_Wheel 102.3f                    // [实机已更新] 麦轮有效直径，单位：mm
