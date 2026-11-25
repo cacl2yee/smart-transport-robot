@@ -132,6 +132,7 @@ constexpr uint8_t SERVO_RX_PIN = PC7;
 constexpr uint8_t SERVO_TX_PIN = PC6;
 constexpr uint8_t CAMERA_RX_PIN = PE7;
 constexpr uint8_t CAMERA_TX_PIN = PE8;
+constexpr uint32_t CAMERA_STARTUP_MS = 100;
 constexpr uint8_t VERTICAL_ID = 7;
 constexpr uint8_t HORIZONTAL_ID = 6;
 constexpr uint8_t GRIPPER_ID = 4;
@@ -326,9 +327,14 @@ void publishRawMaterialMemory()
     if (rawMaterialMemoryListener) rawMaterialMemoryListener(memory);
 }
 
-void beginRawMaterialMemory(const uint8_t colors[3])
+void beginRawMaterialMemory(const uint8_t colors[3], bool preserveObservedColors = false)
 {
-    rawMaterialMemory.reset(colors);
+    if (preserveObservedColors)
+    {
+        rawMaterialMemory.setBatchColors(colors);
+        rawMaterialMemory.discardUnconfirmedObservation();
+    }
+    else rawMaterialMemory.reset(colors);
     rawMaterialPositions.reset();
     rawPickupHistory.reset();
     rawMaterialTracker.reset();
@@ -388,14 +394,19 @@ void markRawMaterialMemoryPicked(uint8_t color, uint8_t storageSlot)
 class CameraReceiver
 {
 public:
-    void initialize()
+    void start()
     {
         cameraSerial.begin(Config::SERIAL_BAUDRATE);
         const uint8_t resetCommand[4] = {0xAA, 0xFF, 0x00, 0xBB};
         cameraSerial.write(resetCommand, sizeof(resetCommand));
+    }
+
+    void initialize()
+    {
+        start();
         cameraSerial.flush();
         discard();
-        delay(100);
+        delay(Config::CAMERA_STARTUP_MS);
     }
 
     void stop()
@@ -1023,7 +1034,18 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
             else
             {
                 openRawPickGripper();
-                delay(phaseDelayMs(Config::GROUND_PICK_GRIPPER_OPEN_SETTLE_MS));
+                const uint32_t settleMs = phaseDelayMs(Config::GROUND_PICK_GRIPPER_OPEN_SETTLE_MS);
+                if (!usePickupReference && RawMaterialMemoryConfig::ENABLED)
+                {
+                    const uint32_t openedAt = millis();
+                    while (millis() - openedAt < settleMs)
+                    {
+                        VisionFrame frame;
+                        if (camera.poll(frame)) observeRawMaterialMemory(frame);
+                        delay(1);
+                    }
+                }
+                else delay(settleMs);
             }
             if (!usePickupReference)
             {

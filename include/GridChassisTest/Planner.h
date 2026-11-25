@@ -8,7 +8,7 @@ using RouteNode = uint16_t;
 constexpr int FACING_COUNT = 4;
 constexpr int MAX_LATERAL_TRIM_MM = 32;
 constexpr int MIN_LONGITUDINAL_TO_LATERAL_RATIO = 4;
-constexpr std::size_t ROUTE_AXIS_CAPACITY = SIDE + sizeof(CALIBRATED_POSITIONS) / sizeof(Point);
+constexpr std::size_t ROUTE_AXIS_CAPACITY = SIDE + CalibratedPositions{}.size();
 static_assert(MAX_LATERAL_TRIM_MM >= 0 && MIN_LONGITUDINAL_TO_LATERAL_RATIO >= 1,
               "Invalid lateral alignment limits");
 
@@ -19,11 +19,11 @@ struct RouteAxis
 };
 
 // 一个规划格可以穿过多条线，每个工位都在自己的标定 X/Y 交点上。
-constexpr RouteAxis routeAxis(const std::array<int, SIDE> &base, bool horizontal)
+constexpr RouteAxis routeAxis(const std::array<int, SIDE> &base, const CalibratedPositions &positions, bool horizontal)
 {
     RouteAxis axis;
     for (int i = 0; i < SIDE; ++i) axis.values[i] = base[i];
-    for (const Point point : CALIBRATED_POSITIONS)
+    for (const Point point : positions)
     {
         const int value = horizontal ? point.x : point.y;
         int index = 0;
@@ -36,10 +36,29 @@ constexpr RouteAxis routeAxis(const std::array<int, SIDE> &base, bool horizontal
     return axis;
 }
 
-constexpr RouteAxis ROUTE_X = routeAxis(PLANNING_X, true);
-constexpr RouteAxis ROUTE_Y = routeAxis(PLANNING_Y, false);
-constexpr std::size_t ROUTE_NODE_COUNT = ROUTE_X.count * ROUTE_Y.count * FACING_COUNT;
-static_assert(ROUTE_NODE_COUNT <= UINT16_MAX, "Invalid grid and heading count");
+struct RouteGrid
+{
+    const MapLayout &layout;
+    RouteAxis x, y;
+
+    constexpr explicit RouteGrid(const MapLayout &mapLayout)
+        : layout(mapLayout), x(routeAxis(layout.planningX, layout.calibratedPositions, true)),
+          y(routeAxis(layout.planningY, layout.calibratedPositions, false)) {}
+
+    constexpr std::size_t nodeCount() const { return x.count * y.count * FACING_COUNT; }
+};
+
+inline constexpr RouteGrid ZONE_1_GRID{ZONE_1_LAYOUT};
+inline constexpr RouteGrid ZONE_2_GRID{ZONE_2_LAYOUT};
+constexpr std::size_t ROUTE_NODE_CAPACITY = ROUTE_AXIS_CAPACITY * ROUTE_AXIS_CAPACITY * FACING_COUNT;
+static_assert(ROUTE_NODE_CAPACITY <= UINT16_MAX, "Invalid grid and heading count");
+
+constexpr const RouteGrid *routeGridForZone(uint8_t zone)
+{
+    if (zone == 1) return &ZONE_1_GRID;
+    if (zone == 2) return &ZONE_2_GRID;
+    return nullptr;
+}
 
 constexpr int routeAxisIndex(const RouteAxis &axis, int coordinate)
 {
@@ -53,30 +72,30 @@ constexpr int routeAxisIndex(const RouteAxis &axis, int coordinate)
     return low < axis.count && axis.values[low] == coordinate ? low : -1;
 }
 
-constexpr RouteNode routeNodeAt(int column, int row, Facing facing)
+constexpr RouteNode routeNodeAt(int column, int row, Facing facing, const RouteGrid &grid)
 {
-    return column >= 0 && column < ROUTE_X.count && row >= 0 && row < ROUTE_Y.count &&
+    return column >= 0 && column < grid.x.count && row >= 0 && row < grid.y.count &&
            static_cast<int>(facing) < FACING_COUNT
-        ? static_cast<RouteNode>((row * ROUTE_X.count + column) * FACING_COUNT + static_cast<int>(facing) + 1) : 0;
+        ? static_cast<RouteNode>((row * grid.x.count + column) * FACING_COUNT + static_cast<int>(facing) + 1) : 0;
 }
 
-constexpr RouteNode nodeAtPosition(Point point, Facing facing)
+constexpr RouteNode nodeAtPosition(Point point, Facing facing, const RouteGrid &grid = ZONE_1_GRID)
 {
-    return routeNodeAt(routeAxisIndex(ROUTE_X, point.x), routeAxisIndex(ROUTE_Y, point.y), facing);
+    return routeNodeAt(routeAxisIndex(grid.x, point.x), routeAxisIndex(grid.y, point.y), facing, grid);
 }
-constexpr RouteNode nodeAt(Cell cell, Facing facing)
+constexpr RouteNode nodeAt(Cell cell, Facing facing, const RouteGrid &grid = ZONE_1_GRID)
 {
-    return validCell(cell) ? nodeAtPosition(positionOf(cell), facing) : 0;
+    return validCell(cell) ? nodeAtPosition(grid.layout.positionOf(cell), facing, grid) : 0;
 }
 constexpr int routeLocationOf(RouteNode node) { return (node - 1) / FACING_COUNT; }
-constexpr Point routePositionOf(RouteNode node)
+constexpr Point routePositionOf(RouteNode node, const RouteGrid &grid = ZONE_1_GRID)
 {
     const int index = routeLocationOf(node);
-    return {ROUTE_X.values[index % ROUTE_X.count], ROUTE_Y.values[index / ROUTE_X.count]};
+    return {grid.x.values[index % grid.x.count], grid.y.values[index / grid.x.count]};
 }
-constexpr Cell cellOf(RouteNode node) { return cellContaining(routePositionOf(node)); }
+constexpr Cell cellOf(RouteNode node, const RouteGrid &grid = ZONE_1_GRID) { return cellContaining(routePositionOf(node, grid)); }
 constexpr Facing facingOf(RouteNode node) { return static_cast<Facing>((node - 1) % FACING_COUNT); }
-constexpr bool validNode(RouteNode node) { return node != 0 && node <= ROUTE_NODE_COUNT; }
+constexpr bool validNode(RouteNode node, const RouteGrid &grid) { return node != 0 && node <= grid.nodeCount(); }
 
 struct Path
 {
@@ -105,15 +124,15 @@ constexpr Travel travelBetween(Point from, Point to, Facing facing)
     return {dx * direction.x + dy * direction.y, -dx * direction.y + dy * direction.x};
 }
 
-constexpr Travel travelBetween(RouteNode from, RouteNode to)
+constexpr Travel travelBetween(RouteNode from, RouteNode to, const RouteGrid &grid = ZONE_1_GRID)
 {
     if (facingOf(from) != facingOf(to)) return {0, 0};
-    return travelBetween(routePositionOf(from), routePositionOf(to), facingOf(from));
+    return travelBetween(routePositionOf(from, grid), routePositionOf(to, grid), facingOf(from));
 }
 
-constexpr int forwardDistance(RouteNode from, RouteNode to)
+constexpr int forwardDistance(RouteNode from, RouteNode to, const RouteGrid &grid = ZONE_1_GRID)
 {
-    const auto travel = travelBetween(from, to);
+    const auto travel = travelBetween(from, to, grid);
     return travel.leftMm == 0 ? travel.forwardMm : 0;
 }
 
@@ -126,45 +145,54 @@ constexpr bool travelAllowed(Travel travel)
 }
 
 // BFS 保留前进、倒车与原地转向，并允许在纵向行驶中向目标路线做有限横向修正。
-constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path)
+constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path, const RouteGrid &grid = ZONE_1_GRID,
+                    bool usesParkingLane = false)
 {
     path.count = 0;
-    if (!validNode(from) || !validNode(to)) return false;
-    const Point start = routePositionOf(from), goal = routePositionOf(to);
-    if (!map.translationClearBetween(start, start, bodyHalfExtents(facingOf(from))) ||
-        !map.translationClearBetween(goal, goal, bodyHalfExtents(facingOf(to)))) return false;
+    if (!validNode(from, grid) || !validNode(to, grid)) return false;
+    const Point start = routePositionOf(from, grid), goal = routePositionOf(to, grid);
+    const int parkingLaneX = usesParkingLane ? grid.layout.handoff.x : -1;
+    const Box parkingBounds = usesParkingLane ? parkingFieldBounds(grid.layout.parking) : FIELD_BOUNDS;
+    const auto travelClear = [&](Point a, Point b, Facing facing, Point half)
+    {
+        // 只在与启停区横移相接的车道上按停车轮廓放宽边沿，原地旋转仍走完整净空检查。
+        const bool inParkingLane = facing == START_FACING && a.x == parkingLaneX && b.x == parkingLaneX;
+        return map.sweptTranslationClear(a, b, half, inParkingLane ? parkingBounds : FIELD_BOUNDS);
+    };
+    if (!travelClear(start, start, facingOf(from), bodyHalfExtents(facingOf(from))) ||
+        !travelClear(goal, goal, facingOf(to), bodyHalfExtents(facingOf(to)))) return false;
 
-    std::array<RouteNode, ROUTE_NODE_COUNT + 1> parent{};
-    std::array<RouteNode, ROUTE_NODE_COUNT> queue{};
+    std::array<RouteNode, ROUTE_NODE_CAPACITY + 1> parent{};
+    std::array<RouteNode, ROUTE_NODE_CAPACITY> queue{};
     std::size_t first = 0, count = 1;
     const int goalLocation = routeLocationOf(to);
-    const int goalColumn = goalLocation % ROUTE_X.count, goalRow = goalLocation / ROUTE_X.count;
+    const int goalColumn = goalLocation % grid.x.count, goalRow = goalLocation / grid.x.count;
     const bool allowLateralTrim = start.x != goal.x && start.y != goal.y;
     parent[from] = from;
     queue[0] = from;
     while (first < count && parent[to] == 0)
     {
         const RouteNode current = queue[first++];
-        const Point position = routePositionOf(current);
+        const Point position = routePositionOf(current, grid);
         const Facing facing = facingOf(current);
         const Point direction = directionOf(facing);
         const Point half = bodyHalfExtents(facing);
         const int location = routeLocationOf(current);
-        const int column = location % ROUTE_X.count, row = location / ROUTE_X.count;
+        const int column = location % grid.x.count, row = location / grid.x.count;
         const auto enqueueTravel = [&](RouteNode next)
         {
-            if (next == 0 || parent[next] != 0 || !map.sweptTranslationClear(position, routePositionOf(next), half)) return;
+            if (next == 0 || parent[next] != 0 || !travelClear(position, routePositionOf(next, grid), facing, half)) return;
             parent[next] = current;
             queue[count++] = next;
         };
-        enqueueTravel(routeNodeAt(column + direction.x, row + direction.y, facing));
-        enqueueTravel(routeNodeAt(column - direction.x, row - direction.y, facing));
+        enqueueTravel(routeNodeAt(column + direction.x, row + direction.y, facing, grid));
+        enqueueTravel(routeNodeAt(column - direction.x, row - direction.y, facing, grid));
         const bool horizontal = direction.x != 0;
         const int lateralDelta = horizontal ? goal.y - position.y : goal.x - position.x;
         const int lateral = lateralDelta < 0 ? -lateralDelta : lateralDelta;
         if (allowLateralTrim && lateral != 0 && lateral <= MAX_LATERAL_TRIM_MM)
         {
-            const auto &axis = horizontal ? ROUTE_X : ROUTE_Y;
+            const auto &axis = horizontal ? grid.x : grid.y;
             const int index = horizontal ? column : row;
             for (int step : {1, -1})
             {
@@ -172,8 +200,8 @@ constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path)
                 {
                     const int forward = (axis.values[i] - axis.values[index]) * step;
                     if (forward < lateral * MIN_LONGITUDINAL_TO_LATERAL_RATIO) continue;
-                    enqueueTravel(horizontal ? routeNodeAt(i, goalRow, facing)
-                                             : routeNodeAt(goalColumn, i, facing));
+                    enqueueTravel(horizontal ? routeNodeAt(i, goalRow, facing, grid)
+                                             : routeNodeAt(goalColumn, i, facing, grid));
                     break;
                 }
             }
@@ -182,7 +210,8 @@ constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path)
         {
             for (int offset : {1, 3})
             {
-                const RouteNode next = routeNodeAt(column, row, static_cast<Facing>((static_cast<int>(facing) + offset) % FACING_COUNT));
+                const auto nextFacing = static_cast<Facing>((static_cast<int>(facing) + offset) % FACING_COUNT);
+                const RouteNode next = routeNodeAt(column, row, nextFacing, grid);
                 if (parent[next] != 0) continue;
                 parent[next] = current;
                 queue[count++] = next;
@@ -197,7 +226,7 @@ constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path)
     for (RouteNode node = to; node != from;)
     {
         const RouteNode previous = parent[node];
-        const int distance = forwardDistance(previous, node);
+        const int distance = forwardDistance(previous, node, grid);
         const int direction = (distance > 0) - (distance < 0);
         if (node != to && (direction == 0 || direction != nextDirection))
         {
@@ -225,11 +254,11 @@ constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path)
         if (kept >= 2)
         {
             const RouteNode start = path.nodes[kept - 2], middle = path.nodes[kept - 1];
-            const auto before = travelBetween(start, middle), after = travelBetween(middle, next);
+            const auto before = travelBetween(start, middle, grid), after = travelBetween(middle, next, grid);
             // 把修正并入同向直行段前，再检查整段新扫掠范围。
             if (before.forwardMm * after.forwardMm > 0 && ((before.leftMm == 0) != (after.leftMm == 0)) &&
-                travelAllowed(travelBetween(start, next)) &&
-                map.sweptTranslationClear(routePositionOf(start), routePositionOf(next), bodyHalfExtents(facingOf(start))))
+                travelAllowed(travelBetween(start, next, grid)) &&
+                travelClear(routePositionOf(start, grid), routePositionOf(next, grid), facingOf(start), bodyHalfExtents(facingOf(start))))
             {
                 path.nodes[kept - 1] = next;
                 continue;
@@ -241,33 +270,33 @@ constexpr bool plan(const Map &map, RouteNode from, RouteNode to, Path &path)
     return true;
 }
 
-constexpr bool planSingleTurn(const Map &map, RouteNode from, RouteNode to, Path &path)
+constexpr bool planSingleTurn(const Map &map, RouteNode from, RouteNode to, Path &path, const RouteGrid &grid = ZONE_1_GRID)
 {
     path.count = 0;
-    if (!validNode(from) || !validNode(to)) return false;
+    if (!validNode(from, grid) || !validNode(to, grid)) return false;
     const Facing entryFacing = facingOf(from), exitFacing = facingOf(to);
     const Point entryHalf = bodyHalfExtents(entryFacing), exitHalf = bodyHalfExtents(exitFacing);
     const bool horizontalFirst = directionOf(entryFacing).x != 0;
     if (horizontalFirst == (directionOf(exitFacing).x != 0)) return false;
 
-    const Point start = routePositionOf(from), goal = routePositionOf(to);
+    const Point start = routePositionOf(from, grid), goal = routePositionOf(to, grid);
     const Point nominalCorner = horizontalFirst ? Point{goal.x, start.y} : Point{start.x, goal.y};
     int bestTrim = 2 * MAX_LATERAL_TRIM_MM + 1;
-    for (int x = 0; x < ROUTE_X.count; ++x)
+    for (int x = 0; x < grid.x.count; ++x)
     {
-        const int offsetX = ROUTE_X.values[x] - nominalCorner.x;
+        const int offsetX = grid.x.values[x] - nominalCorner.x;
         const int trimX = offsetX < 0 ? -offsetX : offsetX;
         if (trimX > MAX_LATERAL_TRIM_MM) continue;
-        for (int y = 0; y < ROUTE_Y.count; ++y)
+        for (int y = 0; y < grid.y.count; ++y)
         {
-            const int offsetY = ROUTE_Y.values[y] - nominalCorner.y;
+            const int offsetY = grid.y.values[y] - nominalCorner.y;
             const int trimY = offsetY < 0 ? -offsetY : offsetY;
             if (trimY > MAX_LATERAL_TRIM_MM || trimX + trimY >= bestTrim) continue;
 
-            const RouteNode entry = routeNodeAt(x, y, entryFacing), exit = routeNodeAt(x, y, exitFacing);
-            if ((from != entry && !travelAllowed(travelBetween(from, entry))) ||
-                (exit != to && !travelAllowed(travelBetween(exit, to)))) continue;
-            const Point corner = routePositionOf(entry);
+            const RouteNode entry = routeNodeAt(x, y, entryFacing, grid), exit = routeNodeAt(x, y, exitFacing, grid);
+            if ((from != entry && !travelAllowed(travelBetween(from, entry, grid))) ||
+                (exit != to && !travelAllowed(travelBetween(exit, to, grid)))) continue;
+            const Point corner = routePositionOf(entry, grid);
             if (!map.turnClearAt(corner) || !map.sweptTranslationClear(start, corner, entryHalf) ||
                 !map.sweptTranslationClear(corner, goal, exitHalf)) continue;
 
@@ -283,10 +312,10 @@ constexpr bool planSingleTurn(const Map &map, RouteNode from, RouteNode to, Path
     return path.count != 0;
 }
 
-constexpr bool qrApproachClear(const Map &map, Point from, Point to)
+constexpr bool qrApproachClear(const Map &map, Point from, Point to, Box bounds = FIELD_BOUNDS)
 {
     const Point half = bodyHalfExtents(START_FACING);
-    if (map.sweptTranslationClear(from, to, half)) return true;
+    if (map.sweptTranslationClear(from, to, half, bounds)) return true;
     if (from.x == to.x || from.y == to.y || !validCell(cellContaining(from)) || !validCell(cellContaining(to)))
         return false;
 
@@ -300,20 +329,22 @@ constexpr bool qrApproachClear(const Map &map, Point from, Point to)
         const Point lower{(x0 < x1 ? x0 : x1) / pieces, (y0 < y1 ? y0 : y1) / pieces};
         const Point upper{((x0 > x1 ? x0 : x1) + pieces - 1) / pieces,
                           ((y0 > y1 ? y0 : y1) + pieces - 1) / pieces};
-        if (!map.sweptTranslationClear(lower, upper, half)) return false;
+        if (!map.sweptTranslationClear(lower, upper, half, bounds)) return false;
     }
     return true;
 }
 
-constexpr bool chooseQrLane(const Map &map, Point parking, Point &departure, int preferredTrimMm = 0)
+constexpr bool chooseQrLane(const Map &map, Point parking, Point &departure, int preferredTrimMm = 0,
+                            const Stop &qrStop = ZONE_1_LAYOUT.workStops[0])
 {
-    if (QR_STOP.facing != START_FACING) return false;
-    const Point qr = QR_STOP.position;
+    if (qrStop.facing != START_FACING) return false;
+    const Point qr = qrStop.position;
+    const Box bounds = parkingFieldBounds(parking);
     const auto tryLane = [&](int x) {
         const Point candidate{x, parking.y};
         if (x > parking.x || !travelAllowed(travelBetween(candidate, qr, START_FACING)) ||
-            !map.translationClearBetween(parking, candidate, bodyHalfExtents(START_FACING)) ||
-            !qrApproachClear(map, candidate, qr)) return false;
+            !map.sweptTranslationClear(parking, candidate, bodyHalfExtents(START_FACING), bounds) ||
+            !qrApproachClear(map, candidate, qr, bounds)) return false;
         departure = candidate;
         return true;
     };
@@ -332,32 +363,35 @@ constexpr bool chooseQrLane(const Map &map, Point parking, Point &departure, int
     return false;
 }
 
-constexpr bool planMission(const Map &map, Cell start, Mission &mission, std::size_t singleTurnLeg = LEG_COUNT,
+constexpr bool planMission(const Map &map, const RouteGrid &grid, Mission &mission, std::size_t singleTurnLeg = LEG_COUNT,
                            bool preferDirectQr = false, int preferredQrTrimMm = 0)
 {
-    if (start != START_1 && start != START_2) return false;
-    const Cell handoff = parkingHandoff(start);
-    if (!map.translationClear(start, handoff, bodyHalfExtents(START_FACING))) return false;
-    const RouteNode origin = nodeAt(handoff, START_FACING);
-    mission.departure = positionOf(handoff);
+    const auto &layout = grid.layout;
+    const Point parking = layout.parking;
+    const Point departure = layout.handoff;
+    if (!map.sweptTranslationClear(parking, departure, bodyHalfExtents(START_FACING), parkingFieldBounds(parking)))
+        return false;
+    const RouteNode origin = nodeAtPosition(departure, START_FACING, grid);
+    mission.departure = departure;
     mission.directQrApproach = preferDirectQr &&
-        chooseQrLane(map, positionOf(start), mission.departure, preferredQrTrimMm);
+        chooseQrLane(map, parking, mission.departure, preferredQrTrimMm, layout.workStops[0]);
     RouteNode current = origin;
     for (std::size_t i = 0; i < WORK_STOP_COUNT; ++i)
     {
-        const Stop &stop = WORK_STOPS[i];
+        const Stop &stop = layout.workStops[i];
         if (!map.turnClearAt(stop.position)) return false;
-        const RouteNode goal = nodeAtPosition(stop.position, stop.facing);
+        const RouteNode goal = nodeAtPosition(stop.position, stop.facing, grid);
         Path &path = mission.legs[i];
         if (i == 0 && mission.directQrApproach)
         {
             path.nodes[0] = goal;
             path.count = 1;
         }
-        else if (i == singleTurnLeg ? !planSingleTurn(map, current, goal, path) : !plan(map, current, goal, path))
+        else if (i == singleTurnLeg ? !planSingleTurn(map, current, goal, path, grid)
+                                    : !plan(map, current, goal, path, grid, i == 0))
             return false;
         current = goal;
     }
-    return plan(map, current, origin, mission.legs[WORK_STOP_COUNT]);
+    return plan(map, current, origin, mission.legs[WORK_STOP_COUNT], grid, true);
 }
 }

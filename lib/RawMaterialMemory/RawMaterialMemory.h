@@ -40,6 +40,11 @@ public:
         observedSite_ = Site::Anchor;
         advancedAfterPick_ = false; lastPickedColor_ = 0;
         for (auto &slot : pickedSlots_) slot = 0;
+        setBatchColors(batchColors);
+        resetCandidate();
+    }
+    constexpr void setBatchColors(const uint8_t *batchColors)
+    {
         paletteValid_ = batchColors != nullptr;
         for (uint8_t i = 0; i < Config::POSITION_COUNT; ++i)
         {
@@ -47,9 +52,10 @@ public:
             if (!validColor(palette_[i])) paletteValid_ = false;
             for (uint8_t j = 0; j < i; ++j) if (palette_[i] == palette_[j]) paletteValid_ = false;
         }
-        resetCandidate();
+        inferThird();
     }
     constexpr const Snapshot &snapshot() const { return state_; }
+    constexpr void discardUnconfirmedObservation() { resetCandidate(); }
     constexpr Site siteForColor(uint8_t color) const
     {
         if (!validColor(color)) return Site::Unknown;
@@ -231,6 +237,8 @@ public:
     { return pending_ ? beforePickup_.snapshot() : working_.snapshot(); }
     constexpr const Snapshot &predictionSource() const { return working_.snapshot(); }
     constexpr bool pickupPending() const { return pending_; }
+    constexpr void discardUnconfirmedObservation() { working_.discardUnconfirmedObservation(); }
+    constexpr void setBatchColors(const uint8_t *colors) { working_.setBatchColors(colors); }
     constexpr bool beginPickup()
     {
         if (!Config::ENABLED || pending_ || !working_.snapshot().referenceValid) return false;

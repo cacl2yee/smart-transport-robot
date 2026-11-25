@@ -25,6 +25,9 @@ bool FinalTask_PrepareDigitAreaOnArrival();
 // Service等待M5/M6/M7复位后绑定原料区控制对象，M7保持最高位、ID5保持出口复位角。
 void FinalTask_BeginRawAreaTravel();
 bool FinalTask_RawPickupTravelReady();
+// 原料区停车后启动颜色记忆，在等待作业期间接收相机图像。
+void FinalTask_BeginRawArrivalColorMemory(const uint8_t colors[3]);
+void FinalTask_ServiceRawArrivalColorMemory();
 
 // 启停区准备动作：选区后先闭合夹爪，M5随后旋转；启动键按下后再松开。
 void FinalTask_CloseGripperForStart();
@@ -59,7 +62,7 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
                             const uint8_t storageSlots[3],
                             bool secondRoundArrival = false);
 
-// 原料区记忆变化回调，在阻塞抓取流程内部更新屏幕；不改变原有动作条件。
+// 原料区记忆变化回调，到站及抓取时更新屏幕。
 void FinalTask_SetRawMaterialMemoryListener(RawMaterialMemory::Listener listener);
 
 // 清除粗加工坐标参考，使下一次粗加工/展示重新识别数字2、3。
