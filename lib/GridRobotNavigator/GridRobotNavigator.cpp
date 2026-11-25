@@ -113,6 +113,7 @@ void Navigator::shiftAtParking(bool departing)
     const auto &returnPath = mission_.legs[Grid::WORK_STOP_COUNT];
     const auto lane = departing ? mission_.departure : Grid::routePositionOf(returnPath.nodes[returnPath.count - 1], *grid_);
     const float left = departing ? parking.x - lane.x : lane.x - parking.x;
+    Serial.println(departing ? "PARKING_SHIFT_OUT" : "PARKING_SHIFT_IN");
     chassis_.moveLocal(0.0f, left * Grid::PositionConfig::POSITION_SCALE_X,
                        DriveConfig::MOVE_RPM, DriveConfig::ACCELERATION_TIME_S);
     phase_ = departing ? Phase::DepartureShift : Phase::ParkingShift;

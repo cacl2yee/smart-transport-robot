@@ -40,6 +40,13 @@ void Chassis::brake()
     }
 }
 
+void Chassis::stopImmediately()
+{
+    AccelStepper *const wheels[] = {&stepper1, &stepper2, &stepper3, &stepper4};
+    for (auto *wheel : wheels) wheel->setCurrentPosition(wheel->currentPosition());
+    CarState = IDLE;
+}
+
 float Chassis::forwardMotorPositionMm() const
 {
     const long steps = motor1_CW * stepper1.currentPosition() + motor2_CW * stepper2.currentPosition() +

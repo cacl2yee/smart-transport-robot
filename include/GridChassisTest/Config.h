@@ -6,7 +6,7 @@
 
 namespace GridChassisTest::Config
 {
-// 独立硬件标定，只用于 gridchassistest。
+// 两个网格环境共用的底盘引脚与轮组方向。
 constexpr uint8_t STEP_PINS[] = {PD4, PE11, PD15, PA1};
 constexpr uint8_t DIR_PINS[] = {PD6, PE9, PD14, PC3_C};
 constexpr int8_t MOTOR_SIGNS[] = {-1, 1, -1, 1};
@@ -46,7 +46,6 @@ constexpr uint32_t ROTATION_SETTLE_MS = 0;
 constexpr uint32_t TURN_TIMEOUT_MS = 12000;
 constexpr uint32_t IMU_START_TIMEOUT_MS = 2000;
 constexpr uint32_t IMU_FRAME_TIMEOUT_MS = 300;
-constexpr uint8_t IMU_RX_BYTES_PER_LOOP = 32;
 
 constexpr uint32_t WORK_DWELL_MS = 3000;
 
@@ -55,7 +54,7 @@ static_assert(PULSES_PER_REV > 0 && PULSES_PER_MM > 0 && ROTATION_RADIUS_MM > 0 
               ROTATION_ACCELERATION_TIME_S > 0,
               "Invalid grid test motor calibration");
 static_assert(IMU_ANGLE_SCALE > 0 && FINAL_HEADING_TOLERANCE_RAD > 0 && HEADING_STABLE_SAMPLES > 0 &&
-              IMU_RX_BYTES_PER_LOOP > 0 && IMU_FRAME_TIMEOUT_MS > 0 && ROTATION_SLOW_ERROR_RAD > 0 &&
+              IMU_FRAME_TIMEOUT_MS > 0 && ROTATION_SLOW_ERROR_RAD > 0 &&
               ROTATION_MIN_RPM > 0 && ROTATE_RPM >= ROTATION_MIN_RPM, "Invalid grid heading calibration");
 static_assert(SERIAL_UART_INSTANCE == 4 && PIN_SERIAL_RX == PC11 && PIN_SERIAL_TX == PC10,
               "Grid test console must use UART4 PC11/PC10 to avoid the PA1 wheel output");
