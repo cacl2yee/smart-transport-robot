@@ -7,7 +7,7 @@ namespace RawMaterialMemory
 {
 namespace Config = RawMaterialMemoryConfig;
 
-// 固定物理位置编号；记忆文字可轮换，但坐标始终按该编号保存。
+// 固定物理位置编号，颜色记忆按转盘顺序轮换，坐标按位置编号保存。
 enum class Site : uint8_t { Anchor = 0, Previous = 1, Next = 2, Unknown = 255 };
 
 struct Position
@@ -27,7 +27,6 @@ struct Snapshot
     float referenceM5TenthDeg = 0, referenceM6TenthMm = 0;
     uint32_t revision = 0;
 };
-using Listener = void (*)(const Snapshot &);
 
 // 顺时针：现在可夹取 -> 上一个 -> 下一个 -> 现在可夹取。
 // 确认新颜色或完成夹取时轮换；夹取已提前轮换后，下一次实测只校准当前位。

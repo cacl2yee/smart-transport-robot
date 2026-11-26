@@ -108,7 +108,7 @@ constexpr int8_t BASE_DIRECTION_SIGN = 1;
 constexpr int8_t HORIZONTAL_DIRECTION_SIGN = -1;
 constexpr uint32_t VISION_SETTLE_MS = 80;
 constexpr uint32_t MATERIAL_SEARCH_TIMEOUT_MS = 0; // 0=原料区识别/抓取不限时
-constexpr float REFERENCE_CENTER_RADIUS_PX = 15.0f;
+constexpr float REFERENCE_CENTER_RADIUS_PX = 12.0f;
 constexpr float REFERENCE_STABILITY_DELTA_PX = 4.0f;
 constexpr float REFERENCE_DISTANT_RADIUS_PX = 17.0f;
 constexpr float PICK_COLOR_CENTER_RADIUS_PX = 28.0f;
@@ -190,7 +190,7 @@ constexpr float M6_SLOT_POSITIONS_TENTH_MM[3] = {0.0f, -20.0f, -20.0f};
 namespace GroundPick
 {
 constexpr float TIME_COEFFICIENT = 0.7f;
-constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_MAX_SPEED_PPS = 30000.0f;
 constexpr float M5_ACCELERATION_PPS2 = 50000.0f;
 constexpr uint16_t M6_VELOCITY = 6000;
 constexpr uint16_t M6_ACCELERATION = 100;
@@ -203,10 +203,10 @@ constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_P
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
 constexpr float M7_APPROACH_POSITION_TENTH_MM = 1300.0f;
 constexpr float M7_POSITION_TENTH_MM = 1460.0f; // 与放置深度独立，禁止从识别深度推导
-constexpr uint16_t M7_APPROACH_VELOCITY = 30000;
+constexpr uint16_t M7_APPROACH_VELOCITY = 3000;
 constexpr uint16_t M7_APPROACH_ACCELERATION = 255;
-constexpr uint16_t M7_DOWN_VELOCITY = 5000;
-constexpr uint16_t M7_DOWN_ACCELERATION = 180;
+constexpr uint16_t M7_DOWN_VELOCITY = 3000;
+constexpr uint16_t M7_DOWN_ACCELERATION = 120;
 constexpr uint32_t EXTRA_M7_TRAVEL_WAIT_MS = 50; // 不乘时间系数
 constexpr uint32_t BEFORE_GRIPPER_CLOSE_MS = 100; // 不乘时间系数
 constexpr int GRIPPER_OPEN_ANGLE_DEG = -42;

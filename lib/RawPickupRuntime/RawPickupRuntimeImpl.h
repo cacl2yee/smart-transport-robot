@@ -303,7 +303,6 @@ struct VisionFrame
 };
 
 RawMaterialMemory::PickupMemory rawMaterialMemory;
-RawMaterialMemory::Listener rawMaterialMemoryListener = nullptr;
 RawMaterialPositioning::Positions rawMaterialPositions;
 RawMaterialPositioning::PickupHistory rawPickupHistory;
 RawMaterialTracking::Tracker rawMaterialTracker;
@@ -324,7 +323,6 @@ void publishRawMaterialMemory()
     Serial.print("RAW MEMORY previous/current/next=");
     Serial.print(memory.previous.color); Serial.print('/');
     Serial.print(memory.current.color); Serial.print('/'); Serial.println(memory.next.color);
-    if (rawMaterialMemoryListener) rawMaterialMemoryListener(memory);
 }
 
 void beginRawMaterialMemory(const uint8_t colors[3], bool preserveObservedColors = false)

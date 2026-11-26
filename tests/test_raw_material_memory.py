@@ -1,4 +1,4 @@
-"""Check memory, display and neighbor positioning contracts without robot hardware."""
+"""Check memory and neighbor positioning contracts without robot hardware."""
 import os
 import re
 from pathlib import Path
@@ -24,7 +24,7 @@ class RawMaterialMemoryTest(unittest.TestCase):
             ], capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
-    def test_memory_and_qr_display(self):
+    def test_memory(self):
         self.compile_contract(ROOT / "tests/raw_material_memory_contract.cpp")
 
     def test_neighbor_coordinates_and_recognition(self):

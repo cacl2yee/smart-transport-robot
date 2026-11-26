@@ -1,4 +1,4 @@
-#include "RawMaterialMemoryDisplay.h"
+#include "RawMaterialMemory.h"
 using namespace RawMaterialMemory;
 
 constexpr uint8_t colors[] = {2, 3, 4};
@@ -144,35 +144,11 @@ constexpr bool clockRollover()
 }
 static_assert(clockRollover(), "Memory debounce handles millis rollover");
 
-constexpr bool equal(const char *a, const char *b)
-{
-    for (int i = 0; i < 96; ++i)
-    {
-        if (a[i] != b[i]) return false;
-        if (a[i] == '\0') return true;
-    }
-    return false;
-}
-constexpr bool screenCommand()
-{
-    Snapshot state;
-    state.previous = {3, true, 1, false};
-    state.current = {2, false, 0, false};
-    state.next = {4, false, 0, true};
-    const auto command = displayCommand(state);
-    const char expected[] = "run.t3.txt=\"\xC9\xCF \xCF\xD6 \xCF\xC2\\r 3  2  4\"\xFF\xFF\xFF";
-    if (!equal(command.data, expected) || command.size != sizeof(expected) - 1) return false;
-    const auto blank = displayCommand(Snapshot{});
-    return equal(blank.data, "run.t3.txt=\"\xC9\xCF \xCF\xD6 \xCF\xC2\\r 0  0  0\"\xFF\xFF\xFF");
-}
-static_assert(screenCommand(), "QR display uses Chinese labels plus digits only, literal TJC newlines and three FF terminators");
-
-constexpr bool neighborDisplayWaitsForGrip()
+constexpr bool neighborMemoryWaitsForGrip()
 {
     PickupMemory memory; memory.reset(colors); memory.fixReference(3, 123, 30);
     if (!confirm(memory, 2, 100) || !positions(memory.snapshot(), 3, 2, 4)) return false;
     const auto before = memory.snapshot();
-    const auto screenBefore = displayCommand(before);
     if (!memory.beginPickup() || memory.beginPickup()) return false;
     int notifications = 0;
     notifications += memory.focusSite(Site::Next); // Arm goes to the next site.
@@ -181,7 +157,7 @@ constexpr bool neighborDisplayWaitsForGrip()
     notifications += confirm(memory, 4, 200);       // Recognition during pre-extension.
     notifications += memory.confirmColor(4);      // Target accepted before M7 descends.
     if (notifications != 0 || !memory.pickupPending() || memory.snapshot().revision != before.revision ||
-        !positions(memory.snapshot(), 3, 2, 4) || !equal(displayCommand(memory.snapshot()).data, screenBefore.data))
+        !positions(memory.snapshot(), 3, 2, 4))
         return false;
     // This callback represents closeGripperAndWait() completing, not merely recognition.
     notifications += memory.markPicked(4, 1);
@@ -193,7 +169,7 @@ constexpr bool neighborDisplayWaitsForGrip()
     memory.cancelPickup(); // The runtime cleanup must not undo a completed grip.
     return positions(memory.snapshot(), 2, 4, 3) && memory.snapshot().revision == committedRevision;
 }
-static_assert(neighborDisplayWaitsForGrip(), "Focus, pre-extension recognition and pre-descent confirmation cannot change digits; completed grip publishes once");
+static_assert(neighborMemoryWaitsForGrip(), "Focus, pre-extension recognition and pre-descent confirmation cannot change the committed order; completed grip updates it once");
 
 constexpr bool abortedPickupDoesNotRotate()
 {

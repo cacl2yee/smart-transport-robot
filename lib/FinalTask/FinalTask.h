@@ -2,7 +2,6 @@
 #define FINAL_TASK_H
 
 #include <Arduino.h>
-#include "RawMaterialMemory.h"
 
 // 初始化最终任务机械臂。上电位置必须为：M5工作零位、M6近端、M7高位。
 bool FinalTask_InitArm();
@@ -61,9 +60,6 @@ void FinalTask_MoveStorageToSlot(uint8_t slotNumber);
 bool FinalTask_PickRawBatch(const uint8_t colors[3],
                             const uint8_t storageSlots[3],
                             bool secondRoundArrival = false);
-
-// 原料区记忆变化回调，到站及抓取时更新屏幕。
-void FinalTask_SetRawMaterialMemoryListener(RawMaterialMemory::Listener listener);
 
 // 清除粗加工坐标参考，使下一次粗加工/展示重新识别数字2、3。
 // 只清除软件有效标志，不清零电机坐标，也不改变暂存区参考。
