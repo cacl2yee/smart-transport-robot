@@ -45,7 +45,7 @@ constexpr bool onlyFreshKnownColorsAfterArrival()
 }
 static_assert(onlyFreshKnownColorsAfterArrival(), "Motion, invalid and foreign colors cannot change the separate prediction; a confirmed arrival observation solves the actual phase");
 
-constexpr bool blueAtNextPrelocatesAndWaitsForRed()
+constexpr bool blueAtNextWaitsForRed()
 {
     auto memory = learned(4, 3, 1);
     const auto before = memory.snapshot();
@@ -62,11 +62,10 @@ constexpr bool blueAtNextPrelocatesAndWaitsForRed()
     constexpr RawMaterialPositioning::Limits limits{-1800, 3450, -60, RawMaterialPositionConfig::M6_MAX_POSITION_TENTH_MM};
     Positions poses;
     poses.lock(Site::Anchor, {100, 300}, limits);
-    // This coordinate may be fixed using blue, but blue must never be gripped for a red task.
-    if (!poses.lock(Site::Next, {-100, 1100}, limits, false, 60)) return false;
     if (!colors(memory, 4, 3, 1) || memory.snapshot().revision != before.revision ||
         memory.siteForColor(1) != Site::Next) return false;
     if (tracker.observe(1, 900).action != Action::Target || tracker.waitingAt(Site::Next)) return false;
+    if (!poses.lock(Site::Next, {-100, 1100}, limits, false, 60)) return false;
     // Align to the real red-at-next capture, then publish a single normal post-grip turn.
     if (!memory.confirmTrackedColor(Site::Next, 1) || !colors(memory, 4, 3, 1)) return false;
     if (!memory.markPicked(1, 1) || !colors(memory, 3, 1, 4) || !memory.snapshot().current.picked) return false;
@@ -75,7 +74,26 @@ constexpr bool blueAtNextPrelocatesAndWaitsForRed()
     const auto revision = memory.snapshot().revision;
     return !memory.markPicked(1, 1) && memory.snapshot().revision == revision;
 }
-static_assert(blueAtNextPrelocatesAndWaitsForRed(), "431 at next seeing blue prelocks there and waits for red; capture commits 314, never the intermediate 143 phase, and fixed poses remain immutable");
+static_assert(blueAtNextWaitsForRed(), "431 at next seeing blue waits for red; capture commits 314 and fixed poses remain immutable");
+
+constexpr bool previousAt341DistinguishesRedAndGreen()
+{
+    const auto memory = learned(3, 4, 1);
+    Tracker tracker;
+    if (!tracker.seed(memory.predictionSource(), 3) || tracker.destination() != Site::Previous) return false;
+    tracker.begin(Site::Previous);
+    if (tracker.observe(1, 100).action != Action::Inactive) return false;
+    tracker.preextensionComplete();
+    if (confirm(tracker, 1, 200).action != Action::WaitHere || !tracker.waitingAt(Site::Previous)) return false;
+
+    auto blueArrives = tracker;
+    if (blueArrives.observe(3, 500).action != Action::Target || blueArrives.waitingAt(Site::Previous)) return false;
+
+    const auto greenPasses = confirm(tracker, 4, 500);
+    return greenPasses.action == Action::Move && greenPasses.destination == Site::Next &&
+        colors(memory, 3, 4, 1);
+}
+static_assert(previousAt341DistinguishesRedAndGreen(), "341 and target blue: red at previous waits for blue, green retargets to next");
 
 constexpr bool greenAtNextGoesToRedAtAnchor()
 {

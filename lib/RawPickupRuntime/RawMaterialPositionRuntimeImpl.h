@@ -73,9 +73,9 @@ void rememberRawPickupPose()
 }
 
 RawNoColorResult searchRawNoColor(RawMaterialChassisAssist::NoColorSearch &search, uint8_t color,
-                                 RawMaterialMemory::Site site, bool repeating)
+                                 RawMaterialMemory::Site site, bool holdPosition)
 {
-    if (!search.observe(site, repeating, color, millis(), rawChassisAssist.distance())) return RawNoColorResult::None;
+    if (!search.observe(site, holdPosition, color, millis(), rawChassisAssist.distance())) return RawNoColorResult::None;
     const float target = search.nextDistance(rawChassisAssist.distance());
     Serial.print("RAW NO COLOR: approach step(mm)="); Serial.println(target - rawChassisAssist.distance());
     if (!moveRawChassisAssistTo(target)) return RawNoColorResult::Failed;
@@ -144,7 +144,6 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
     const auto *settings = RawMaterialPositioning::profile(site);
     if (!settings || !rawMaterialPositions.get(Site::Anchor).locked) return RawNeighborResult::NotSelected;
     prepareRawTrackingVisit(site, expectedColor);
-    const bool repeating = rawPickupHistory.sameSite(site);
     const bool fromAnchor = rawActivePickupSite == Site::Anchor;
     const auto target = rawPickupHistory.reuse(site,
         rawMaterialPositions.transitionTarget(rawActivePickupSite, site, *settings,
@@ -204,8 +203,6 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
     const uint32_t started = millis();
     RawMaterialPositioning::CorrectionInterval m6Correction;
     bool assistLimitLogged = false;
-    bool poseLocked = target.locked;
-    uint8_t geometryColor = 0;
     RawMaterialChassisAssist::NoColorSearch noColorSearch;
     RawMaterialChassisAssist::InwardCorrection inwardCorrection;
     noColorSearch.reset(millis());
@@ -215,9 +212,9 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
         serviceLockedChassis();
         VisionFrame frame;
         const bool frameReceived = camera.poll(frame);
-        const bool holdingForArrival = poseLocked && rawMaterialTracker.waitingAt(site);
+        const bool holdingForArrival = rawMaterialTracker.waitingAt(site);
         const auto emptySearch = searchRawNoColor(noColorSearch, frameReceived ? frame.color : 0, site,
-                                                  repeating || holdingForArrival);
+                                                  target.locked || holdingForArrival);
         if (emptySearch == RawNoColorResult::Failed) return RawNeighborResult::Failed;
         if (emptySearch == RawNoColorResult::Moved) { lockGate.reset(); continue; }
         if (!frameReceived) { delay(1); continue; }
@@ -230,27 +227,28 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
             Serial.println(static_cast<uint8_t>(tracking.destination));
             return RawNeighborResult::Retarget; // 立即退出调整，交给独立选位状态。
         }
-        if (tracking.action == RawMaterialTracking::Action::Confirming)
-        { lockGate.reset(); rawChassisAssist.resetGate(); continue; }
-        const bool waitingForTarget = tracking.action == RawMaterialTracking::Action::WaitHere;
-        const uint8_t aimColor = waitingForTarget ? frame.color : expectedColor;
-        if (frame.color != aimColor)
+        if (tracking.action == RawMaterialTracking::Action::Confirming ||
+            tracking.action == RawMaterialTracking::Action::WaitHere)
+        {
+            // 当前颜色即将转走时保持预定位姿态，目标色到达后才允许校正和锁定。
+            if (tracking.action == RawMaterialTracking::Action::WaitHere && !holdingForArrival)
+                Serial.println("RAW SITE: hold pose until target color arrives");
+            lockGate.reset(); rawChassisAssist.resetGate(); inwardCorrection.resetGate();
+            continue;
+        }
+        if (frame.color != expectedColor)
         {
             // 三色尚未学完整时，继续保留原旁路观察，不阻塞旧抓取逻辑。
             const bool ignoreY = m6AtMaximum && vision.ignoreYAtM6Max;
             observeRawMaterialMemory({frame.dx - vision.centerXOffsetPx,
                                       ignoreY ? 0 : frame.dy - vision.centerYOffsetPx, frame.color});
-            lockGate.reset(); rawChassisAssist.resetGate(); continue;
-        }
-        if (geometryColor != aimColor)
-        {
-            geometryColor = aimColor; lockGate.reset(); rawChassisAssist.resetGate();
-            inwardCorrection = RawMaterialChassisAssist::InwardCorrection{};
+            lockGate.reset(); rawChassisAssist.resetGate(); inwardCorrection.resetGate();
+            continue;
         }
         const int dx = frame.dx - vision.centerXOffsetPx;
         const int dy = frame.dy - vision.centerYOffsetPx;
-        const auto inward = repeating || (poseLocked && waitingForTarget) ? RawMaterialChassisAssist::Decision::None :
-            correctRawM6Inward(inwardCorrection, m6Correction, vision.m6, frame.color, aimColor, dy, vision.m6Sign);
+        const auto inward = target.locked ? RawMaterialChassisAssist::Decision::None :
+            correctRawM6Inward(inwardCorrection, m6Correction, vision.m6, frame.color, expectedColor, dy, vision.m6Sign);
         if (inward != RawMaterialChassisAssist::Decision::None)
         {
             lockGate.reset();
@@ -266,9 +264,8 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
         const VisionFrame memoryFrame{dx, ignoreY ? 0 : dy, frame.color};
         observeRawMaterialMemory(memoryFrame);
         // 固定后的底盘距离和M5/M6作为一整组复用；相机只确认目标，不再改动姿态。
-        if (poseLocked)
+        if (target.locked)
         {
-            if (waitingForTarget) continue; // 已按先经过的物料锁定，保持姿态等任务色，不能夹错色。
             if (rawChassisAssist.shouldGripAtLimit(site,
                     m6AtMaximum && horizontalCommandPosition >= Config::HORIZONTAL_MAX_POSITION,
                     frame.color, expectedColor) ||
@@ -276,9 +273,9 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
                 return RawNeighborResult::Ready;
             continue;
         }
-        const auto assistance = rawChassisAssist.observe(site, m6AtMaximum, frame.color, aimColor,
+        const auto assistance = rawChassisAssist.observe(site, m6AtMaximum, frame.color, expectedColor,
                                                         dy, vision.m6Sign, millis());
-        if (!waitingForTarget && rawChassisAssist.shouldGripAtLimit(site,
+        if (rawChassisAssist.shouldGripAtLimit(site,
                 m6AtMaximum && horizontalCommandPosition >= Config::HORIZONTAL_MAX_POSITION,
                 frame.color, expectedColor))
         {
@@ -311,19 +308,12 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
             }
             continue; // 每次移动后必须重新接收目标色，禁止用移动前的帧下降。
         }
-        if (lockGate.observe(frame.color, aimColor, dx, dy, millis(), vision, m6AtMaximum))
+        if (lockGate.observe(frame.color, expectedColor, dx, dy, millis(), vision, m6AtMaximum))
         {
             rawMaterialPositions.lock(site, {baseAxis.position(), horizontalCommandPosition},
                                       rawMaterialPositionLimits(), m6AtMaximum, rawChassisAssist.distance());
             Serial.print("RAW SITE LOCKED site/M5/M6="); Serial.print(static_cast<uint8_t>(site));
             Serial.print('/'); Serial.print(baseAxis.position()); Serial.print('/'); Serial.println(horizontalCommandPosition);
-            if (waitingForTarget)
-            {
-                poseLocked = true;
-                Serial.print("RAW PRELOCK: observed color/await target=");
-                Serial.print(frame.color); Serial.print('/'); Serial.println(expectedColor);
-                continue;
-            }
             return RawNeighborResult::Ready;
         }
         if (!RawMaterialPositioning::centered(dx, dy, vision.lockRadiusPx, ignoreY) &&

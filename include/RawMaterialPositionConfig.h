@@ -73,7 +73,7 @@ constexpr float M5_ADD_TENTH_DEG = 200.0f; // 待标定，例如+200表示+20°
 constexpr float M6_ADD_TENTH_MM = 1100.0f; // 待标定，例如+800表示+80mm
 constexpr float VISION_X_GAIN = 1.0f;
 constexpr float M6_VISION_GAIN = 2.0f;
-constexpr uint32_t M6_CORRECTION_INTERVAL_MS = 650;
+constexpr uint32_t M6_CORRECTION_INTERVAL_MS = 700;
 constexpr int8_t M5_VISION_SIGN = 1;
 constexpr int8_t M6_VISION_SIGN = -1;
 constexpr int16_t CENTER_X_OFFSET_PX = 0;
@@ -82,7 +82,7 @@ constexpr float LOCK_CENTER_RADIUS_PX = 15.0f;
 constexpr float LOCK_DRIFT_PX = 4.0f;
 constexpr float PICK_CENTER_RADIUS_PX = 28.0f;
 constexpr uint16_t LOCK_CONFIRM_FRAMES = 2; // 本工位坐标锁定的独立稳定帧数
-constexpr uint32_t LOCK_STABLE_MS = 10; // 本工位坐标锁定的独立稳定时间，ms
+constexpr uint32_t LOCK_STABLE_MS = 70; // 本工位坐标锁定的独立稳定时间，ms
 constexpr uint32_t FRAME_GAP_MS = 150;
 constexpr uint32_t VISION_SETTLE_MS = 80;
 constexpr uint32_t SEARCH_TIMEOUT_MS = 0; // 0=持续识别，不因等待超时结束任务
@@ -111,7 +111,7 @@ constexpr float LOCK_CENTER_RADIUS_PX = 15.0f;
 constexpr float LOCK_DRIFT_PX = 4.0f;
 constexpr float PICK_CENTER_RADIUS_PX = 28.0f;
 constexpr uint16_t LOCK_CONFIRM_FRAMES = 2; // 本工位坐标锁定的独立稳定帧数
-constexpr uint32_t LOCK_STABLE_MS = 30; // 本工位坐标锁定的独立稳定时间，ms
+constexpr uint32_t LOCK_STABLE_MS = 70; // 本工位坐标锁定的独立稳定时间，ms
 constexpr uint32_t FRAME_GAP_MS = 150;
 constexpr uint32_t VISION_SETTLE_MS = 80;
 constexpr uint32_t SEARCH_TIMEOUT_MS = 0; // 0=持续识别，不因等待超时结束任务

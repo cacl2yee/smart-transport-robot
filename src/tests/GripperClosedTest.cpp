@@ -8,8 +8,8 @@ constexpr uint8_t SERVO_RX_PIN = PC7;
 constexpr uint8_t SERVO_TX_PIN = PC6;
 constexpr uint32_t SERVO_BAUDRATE = 115200;
 
-// ID4 夹爪舵机保持在初始化张开位置 -30°，单位 degree。
-constexpr float GRIPPER_HOLD_ANGLE_DEG = -30.0f;
+// ID4 夹爪舵机保持在闭合测试角度，单位 degree。
+constexpr float GRIPPER_HOLD_ANGLE_DEG = -10.0f;
 constexpr uint16_t GRIPPER_MOVE_TIME_MS = 300;
 constexpr uint16_t GRIPPER_POWER_MW = 400;
 constexpr uint32_t COMMAND_REFRESH_MS = 1000;
@@ -25,7 +25,9 @@ void commandGripperHold()
                           GRIPPER_MOVE_TIME_MS,
                           GRIPPER_POWER_MW);
     lastCommandAt = millis();
-    Serial.println("ID4 gripper: HOLD -30 deg command sent");
+    Serial.print("ID4 gripper: HOLD ");
+    Serial.print(GRIPPER_HOLD_ANGLE_DEG);
+    Serial.println(" deg command sent");
 }
 } // namespace
 
@@ -43,7 +45,7 @@ void setup()
         return;
     }
 
-    Serial.println("ID4 gripper initial-position hold test ready");
+    Serial.println("ID4 gripper closed-position hold test ready");
     commandGripperHold();
 }
 
