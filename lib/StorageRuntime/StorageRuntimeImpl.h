@@ -13,7 +13,7 @@ namespace Config
 {
 // -------------------- 直接复制自ArmTest的放料参数 --------------------
 constexpr int GRIPPER_OPEN_ANGLE = -30;
-constexpr int GRIPPER_CLOSE_ANGLE = 48;
+constexpr int GRIPPER_CLOSE_ANGLE = -10;
 constexpr int GRIPPER_OPEN_MAX_ANGLE = -80;
 constexpr int STORAGE_RELEASE_ANGLE =
     ArmActionConfig::StoragePlaceTest::GRIPPER_RELEASE_ANGLE_DEG;

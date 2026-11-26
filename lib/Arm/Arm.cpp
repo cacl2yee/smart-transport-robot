@@ -11,14 +11,14 @@
 float storage[5] = {-91.0f, -91.0f, -10.0f, 71.0f, -91.0f};
 // 手爪舵机参数设置
 int GRIPPER_OPEN_ANGLE = -30;     // [实机已验证] 手爪张开角度
-int GRIPPER_CLOSE_ANGLE = 48;     // [实机已验证] 手爪闭合角度
+int GRIPPER_CLOSE_ANGLE = -10;    // 手爪闭合角度
 int GRIPPER_OPEN_MAX_ANGLE = -60; // [实机已验证] 主力爪A最大张开角度
 #else
 // 载物盘舵机角度   0出发位置   1R  2G  3B  不干涉位置，储物盘三个盘位正对机械臂的角度
 float storage[5] = {70, -108, -20, 68, -113};
 // 手爪舵机参数设置
 int GRIPPER_OPEN_ANGLE = -35;     // 爪子张开时的角度
-int GRIPPER_CLOSE_ANGLE = -72;    // 爪子闭合时的角度
+int GRIPPER_CLOSE_ANGLE = -10;    // 爪子闭合时的角度
 int GRIPPER_OPEN_MAX_ANGLE = -20; // 爪子张开最大大角度
 #endif
 // 水平自由度步进电机参数设置

@@ -72,10 +72,10 @@ class NoColorSearch
 {
 public:
     constexpr void reset(uint32_t now) { since_ = now; active_ = true; }
-    constexpr bool observe(Site site, bool repeating, uint8_t color, uint32_t now, float distance,
+    constexpr bool observe(Site site, bool holdPosition, uint8_t color, uint32_t now, float distance,
                            bool enabled = Config::ENABLED && Config::NO_COLOR_SEARCH_ENABLED)
     {
-        if (!enabled || repeating || (site != Site::Previous && site != Site::Next)) { reset(now); return false; }
+        if (!enabled || holdPosition || (site != Site::Previous && site != Site::Next)) { reset(now); return false; }
         if (color > 0 && color <= RawMaterialMemoryConfig::MAX_COLOR) { reset(now); return false; }
         if (!active_) { reset(now); return false; }
         return distance < Config::MAX_APPROACH_MM && now - since_ >= Config::NO_COLOR_WAIT_MS;
