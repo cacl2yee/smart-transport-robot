@@ -13,7 +13,6 @@
 #include "ArmController.h"
 #include "GripperController.h"
 #include "TaskPlanner.h"
-#include "RawMaterialMemoryDisplay.h"
 #ifdef ROBOT_GRID_CHASSIS
 #include "GridChassisTest/Config.h"
 #include "GridChassisTest/PositionConfig.h"
@@ -805,16 +804,15 @@ void updateQrScanner()
         Serial.print("QR raw data: ");
         Serial.println(receivedData);
 
-        char displayCommand[80];
-        // 天问/TJC文本框使用\r换行：156+123+\r516+231
-        snprintf(displayCommand, sizeof(displayCommand),
-                 "t3.txt=\"%.8s\\r%s\"\xff\xff\xff",
-                 receivedData, receivedData + 8);
-        Serial_TJCHMI.print(displayCommand);
-
         if (return_qr_int())
         {
             taskCodeReady = true;
+            char displayCommand[80];
+            // 天问/TJC文本框使用\r换行：156+123+\r516+231
+            snprintf(displayCommand, sizeof(displayCommand),
+                     "t3.txt=\"%.8s\\r%s\"\xff\xff\xff",
+                     receivedData, receivedData + 8);
+            Serial_TJCHMI.print(displayCommand);
             Serial.println("QR task code valid");
             Serial_TJCHMI.print("t1.txt=\"QROK\"\xff\xff\xff");
         }
@@ -1029,12 +1027,6 @@ void finishHeadingCorrection()
     }
 }
 
-void showRawMaterialMemory(const RawMaterialMemory::Snapshot &memory)
-{
-    const auto command = RawMaterialMemory::displayCommand(memory);
-    Serial_TJCHMI.print(command.data);
-}
-
 TaskPlanner::AreaPlan rawPlanForBatch(uint8_t batch)
 {
     const TaskPlanner::TaskCode task =
@@ -1072,7 +1064,6 @@ void RobotApp_Setup()
 {
     Serial.begin(115200);
     Serial_TJCHMI.begin(RobotConfig::DISPLAY_BAUDRATE);
-    FinalTask_SetRawMaterialMemoryListener(showRawMaterialMemory);
     Serial_QR.begin(QR_BAUDRATE);
     delay(200);
 #ifdef ROBOT_GRID_CHASSIS
