@@ -12,7 +12,7 @@ constexpr uint32_t POWER_STABILIZE_MS = 1000;
 
 // 单位：0.1 degree。明确指M5机械臂底座步进电机，不是ID5储料盘舵机。
 constexpr float M5_WORK_ANGLE = 0.0f;
-constexpr float M5_STOW_ANGLE = 1350.0f; // 选择启停区后的 M5 目标，1350 表示 135°。
+constexpr float M5_STOW_ANGLE = 1400.0f; // 选择启停区后的 M5 目标，1350 表示 135°。
 constexpr float M6_START_EXTENSION_TENTH_MM = 700.0f; // 选区后与 M5 并行伸出，700 表示 70 mm。
 
 // M6水平轴全流程软件负向限位；单位：0.1 mm。
