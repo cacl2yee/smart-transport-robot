@@ -94,6 +94,7 @@ bool Navigator::startLeg(std::size_t leg, float x, float y, uint32_t sequence)
     if (fabsf(x - startX) > 0.01f || fabsf(y - startY) > 0.01f) return false;
     leg_ = leg;
     pathIndex_ = 0;
+    travelTurnConfirmed_ = false;
     Serial.print("GRID LEG "); Serial.print(leg_ + 1);
     Serial.print(" target_cell="); Serial.println(Grid::cellOf(path.nodes[path.count - 1], *grid_));
     if (leg_ == 0) shiftAtParking(true);
@@ -112,10 +113,10 @@ void Navigator::shiftAtParking(bool departing)
     const auto parking = grid_->layout.parking;
     const auto &returnPath = mission_.legs[Grid::WORK_STOP_COUNT];
     const auto lane = departing ? mission_.departure : Grid::routePositionOf(returnPath.nodes[returnPath.count - 1], *grid_);
-    const float left = departing ? parking.x - lane.x : lane.x - parking.x;
     Serial.println(departing ? "PARKING_SHIFT_OUT" : "PARKING_SHIFT_IN");
-    chassis_.moveLocal(0.0f, left * Grid::PositionConfig::POSITION_SCALE_X,
-                       DriveConfig::MOVE_RPM, DriveConfig::ACCELERATION_TIME_S);
+    const auto travel = departing ? Grid::travelBetween(parking, lane, Grid::START_FACING)
+                                  : Grid::travelBetween(lane, parking, Grid::START_FACING);
+    drive(travel, Grid::START_FACING);
     phase_ = departing ? Phase::DepartureShift : Phase::ParkingShift;
 }
 
@@ -246,6 +247,12 @@ Progress Navigator::service(float yaw, uint32_t sequence, float &x, float &y)
         const float correctionLimit = qrDeparture ? qrStartCorrectionLimitRad_ : Grid::PI_RAD;
         const auto result = serviceHeading(yaw, sequence, correctionLimit);
         if (result != Progress::Arrived) return result;
+        // 同一拐点可能有连续的转向节点，等车头对准下一段直线才报告转向完成。
+        if (phase_ == Phase::Turn && pathIndex_ + 1 < path.count &&
+            Grid::routeLocationOf(path.nodes[pathIndex_]) != Grid::routeLocationOf(path.nodes[pathIndex_ + 1]))
+        {
+            travelTurnConfirmed_ = true;
+        }
         if (qrDeparture)
         {
             const auto join = Grid::routePositionOf(path.nodes[0], *grid_);

@@ -8,7 +8,7 @@ using RouteNode = uint16_t;
 constexpr int FACING_COUNT = 4;
 constexpr int MAX_LATERAL_TRIM_MM = 32;
 constexpr int MIN_LONGITUDINAL_TO_LATERAL_RATIO = 4;
-constexpr std::size_t ROUTE_AXIS_CAPACITY = SIDE + CalibratedPositions{}.size();
+constexpr std::size_t ROUTE_AXIS_CAPACITY = SIDE + CalibratedPositions{}.size() + 1;
 static_assert(MAX_LATERAL_TRIM_MM >= 0 && MIN_LONGITUDINAL_TO_LATERAL_RATIO >= 1,
               "Invalid lateral alignment limits");
 
@@ -18,21 +18,23 @@ struct RouteAxis
     int count = SIDE;
 };
 
+constexpr void insertRouteCoordinate(RouteAxis &axis, int value)
+{
+    int index = 0;
+    while (index < axis.count && axis.values[index] < value) ++index;
+    if (index != axis.count && axis.values[index] == value) return;
+    for (int i = axis.count; i > index; --i) axis.values[i] = axis.values[i - 1];
+    axis.values[index] = value;
+    ++axis.count;
+}
+
 // 一个规划格可以穿过多条线，每个工位都在自己的标定 X/Y 交点上。
 constexpr RouteAxis routeAxis(const std::array<int, SIDE> &base, const CalibratedPositions &positions, bool horizontal)
 {
     RouteAxis axis;
     for (int i = 0; i < SIDE; ++i) axis.values[i] = base[i];
     for (const Point point : positions)
-    {
-        const int value = horizontal ? point.x : point.y;
-        int index = 0;
-        while (index < axis.count && axis.values[index] < value) ++index;
-        if (index != axis.count && axis.values[index] == value) continue;
-        for (int i = axis.count; i > index; --i) axis.values[i] = axis.values[i - 1];
-        axis.values[index] = value;
-        ++axis.count;
-    }
+        insertRouteCoordinate(axis, horizontal ? point.x : point.y);
     return axis;
 }
 
@@ -43,7 +45,11 @@ struct RouteGrid
 
     constexpr explicit RouteGrid(const MapLayout &mapLayout)
         : layout(mapLayout), x(routeAxis(layout.planningX, layout.calibratedPositions, true)),
-          y(routeAxis(layout.planningY, layout.calibratedPositions, false)) {}
+          y(routeAxis(layout.planningY, layout.calibratedPositions, false))
+    {
+        const Point departure = parkingDepartureAt(layout.parking, layout.handoff.x);
+        if (validCell(cellContaining(departure))) insertRouteCoordinate(y, departure.y);
+    }
 
     constexpr std::size_t nodeCount() const { return x.count * y.count * FACING_COUNT; }
 };
@@ -312,7 +318,7 @@ constexpr bool planSingleTurn(const Map &map, RouteNode from, RouteNode to, Path
     return path.count != 0;
 }
 
-constexpr bool qrApproachClear(const Map &map, Point from, Point to, Box bounds = FIELD_BOUNDS)
+constexpr bool parkingApproachClear(const Map &map, Point from, Point to, Box bounds = FIELD_BOUNDS)
 {
     const Point half = bodyHalfExtents(START_FACING);
     if (map.sweptTranslationClear(from, to, half, bounds)) return true;
@@ -320,7 +326,9 @@ constexpr bool qrApproachClear(const Map &map, Point from, Point to, Box bounds 
         return false;
 
     // 沿同一条斜线分段检查，以免把整段外侧未经过的区域计入扫掠范围。
-    const int distance = from.y < to.y ? to.y - from.y : from.y - to.y;
+    const int dx = from.x < to.x ? to.x - from.x : from.x - to.x;
+    const int dy = from.y < to.y ? to.y - from.y : from.y - to.y;
+    const int distance = dx > dy ? dx : dy;
     const int pieces = (distance + CELL_MM - 1) / CELL_MM;
     for (int i = 0; i < pieces; ++i)
     {
@@ -341,15 +349,15 @@ constexpr bool chooseQrLane(const Map &map, Point parking, Point &departure, int
     const Point qr = qrStop.position;
     const Box bounds = parkingFieldBounds(parking);
     const auto tryLane = [&](int x) {
-        const Point candidate{x, parking.y};
-        if (x > parking.x || !travelAllowed(travelBetween(candidate, qr, START_FACING)) ||
-            !map.sweptTranslationClear(parking, candidate, bodyHalfExtents(START_FACING), bounds) ||
-            !qrApproachClear(map, candidate, qr, bounds)) return false;
+        const Point candidate = parkingDepartureAt(parking, x);
+        if (x >= parking.x || !travelAllowed(travelBetween(candidate, qr, START_FACING)) ||
+            !parkingApproachClear(map, parking, candidate, bounds) ||
+            !parkingApproachClear(map, candidate, qr, bounds)) return false;
         departure = candidate;
         return true;
     };
 
-    // 出库先消除大部分横向距离，把预留的修正并入到二维码区的直行。
+    // 先斜向到原接入列，剩余横向修正并入二维码区的直线路段。
     const int shiftToQr = parking.x - qr.x;
     const int trimToBlend = preferredTrimMm < shiftToQr ? preferredTrimMm : shiftToQr;
     if (trimToBlend > 0 && trimToBlend <= MAX_LATERAL_TRIM_MM && tryLane(qr.x + trimToBlend)) return true;
@@ -368,14 +376,15 @@ constexpr bool planMission(const Map &map, const RouteGrid &grid, Mission &missi
 {
     const auto &layout = grid.layout;
     const Point parking = layout.parking;
-    const Point departure = layout.handoff;
-    if (!map.sweptTranslationClear(parking, departure, bodyHalfExtents(START_FACING), parkingFieldBounds(parking)))
+    const Box bounds = parkingFieldBounds(parking);
+    if (!map.sweptTranslationClear(layout.handoff, parking, bodyHalfExtents(START_FACING), bounds))
         return false;
-    const RouteNode origin = nodeAtPosition(departure, START_FACING, grid);
-    mission.departure = departure;
+    mission.departure = parkingDepartureAt(parking, layout.handoff.x);
     mission.directQrApproach = preferDirectQr &&
         chooseQrLane(map, parking, mission.departure, preferredQrTrimMm, layout.workStops[0]);
-    RouteNode current = origin;
+    if (!mission.directQrApproach && !parkingApproachClear(map, parking, mission.departure, bounds))
+        return false;
+    RouteNode current = nodeAtPosition(mission.departure, START_FACING, grid);
     for (std::size_t i = 0; i < WORK_STOP_COUNT; ++i)
     {
         const Stop &stop = layout.workStops[i];
@@ -392,6 +401,7 @@ constexpr bool planMission(const Map &map, const RouteGrid &grid, Mission &missi
             return false;
         current = goal;
     }
-    return plan(map, current, origin, mission.legs[WORK_STOP_COUNT], grid, true);
+    const RouteNode returnLane = nodeAtPosition(layout.handoff, START_FACING, grid);
+    return plan(map, current, returnLane, mission.legs[WORK_STOP_COUNT], grid, true);
 }
 }

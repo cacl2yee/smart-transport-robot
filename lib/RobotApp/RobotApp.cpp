@@ -138,6 +138,7 @@ uint32_t lastHeadingStableSample = 0;
 bool startFlag = false;
 bool armHardwareReady = false;
 bool armBaseStowed = false;
+bool rawDepartureM7Pending = false;
 uint8_t workAreaVisitCount[3] = {0, 0, 0}; // 原料区、粗加工区、暂存区已进入次数
 bool finishPageShown = false;
 bool startButtonRawState = HIGH;
@@ -599,19 +600,6 @@ int8_t workAreaIndex(RoutePointId point)
     }
 }
 
-void setArmBaseStowed(bool stowed, bool retractHorizontal = true)
-{
-    if (!ENABLE_ARM_INITIALIZATION || !armHardwareReady ||
-        armBaseStowed == stowed)
-    {
-        return;
-    }
-
-    (void)retractHorizontal;
-    arm.setStowed(stowed);
-    armBaseStowed = stowed;
-}
-
 void resetArmToWorkZero(RoutePointId areaPoint)
 {
     if (!ENABLE_ARM_INITIALIZATION || !armHardwareReady)
@@ -658,6 +646,14 @@ void prepareM7ForNextWorkArea(RoutePointId leavingPoint)
         secondTemporaryArrival,
         secondTemporaryArrival
             ? ArmConfig::TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM : -1.0f);
+}
+
+void prepareM7AfterRawDepartureTurn()
+{
+    if (!rawDepartureM7Pending) return;
+    rawDepartureM7Pending = false;
+    Serial.println("RAW DEPARTURE: heading confirmed, prepare M7");
+    prepareM7ForNextWorkArea(POINT_RAW);
 }
 
 void beginWorkAreaTaskAfterArrival(RoutePointId point);
@@ -1035,6 +1031,7 @@ void finishHeadingCorrection()
     if (headingCorrectionPurpose == STRAIGHT_TRAVEL_DEPARTURE)
     {
         // 当前路点已对准下一条直线；进入下一路点后只允许前进或后退。
+        prepareM7AfterRawDepartureTurn();
         ++routeIndex;
         straightTravelPrepared = true;
         moveState = routeIndex < ROUTE_COUNT ? MOVE_COMMAND : FINISHED;
@@ -1165,7 +1162,9 @@ void RobotApp_Loop()
         if (startZoneSelected && armHardwareReady && startFlag)
         {
             startFlag = false;
-            // 选区后夹爪已闭合并完成M5旋转；按下PB9后才松开夹爪。
+            // 选区准备时伸出的 M6 在发车前收回，保持行驶时原有的机械臂外廓。
+            if (ENABLE_ARM_INITIALIZATION && armBaseStowed && ArmConfig::M6_START_EXTENSION_TENTH_MM > 0.5f)
+                arm.moveHorizontalTo(0.0f);
             gripperController.openForStart();
             stateTime = millis();
             Serial_TJCHMI.print("t1.txt=\"START\"\xff\xff\xff");
@@ -1187,9 +1186,13 @@ void RobotApp_Loop()
         }
         if (ENABLE_ARM_INITIALIZATION && armHardwareReady)
         {
-            // 严格按“夹爪闭合 -> M5旋转”的顺序完成启动准备。
+            // 先闭爪，随后 M5 转动与 M6 伸出并行。
             gripperController.closeForStartPreparation();
-            setArmBaseStowed(true, false);
+            if (!armBaseStowed)
+            {
+                arm.setStowed(true);
+                armBaseStowed = true;
+            }
         }
         // 机械臂初始化可能造成瞬时压降；出发前重新复位并使能四个底盘驱动器。
         chassis.reenableOutputs();
@@ -1259,6 +1262,11 @@ void RobotApp_Loop()
     case MOVE_WAIT:
     {
         const auto progress = gridNavigator.service(CurrentRad, imuSampleSequence, Current_X, Current_Y);
+        if (progress != GridRobot::Progress::Fault &&
+            (gridNavigator.travelTurnConfirmed() || progress == GridRobot::Progress::Arrived))
+        {
+            prepareM7AfterRawDepartureTurn();
+        }
         if (progress == GridRobot::Progress::Arrived)
             finishRoutePointArrival();
         else if (progress == GridRobot::Progress::Fault)
@@ -1700,7 +1708,11 @@ void RobotApp_Loop()
                         storageController.moveToInitialAvoidance();
                     }
                     // 必须在ID5出口复位之后排队，避免覆盖途中视觉避让命令。
-                    prepareM7ForNextWorkArea(ROUTE[routeIndex].point);
+                    const auto leavingPoint = ROUTE[routeIndex].point;
+                    if (leavingPoint == POINT_RAW)
+                        rawDepartureM7Pending = ENABLE_VISION_PICKUP && armHardwareReady;
+                    else
+                        prepareM7ForNextWorkArea(leavingPoint);
                 }
 
 #ifdef ROBOT_GRID_CHASSIS

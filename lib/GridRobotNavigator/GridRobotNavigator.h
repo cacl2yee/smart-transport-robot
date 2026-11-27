@@ -18,6 +18,7 @@ public:
     bool replanQrDeparture(const GridChassisTest::Map &map, float x, float y);
     bool startLeg(std::size_t leg, float x, float y, uint32_t sequence);
     const GridChassisTest::Path &currentPath() const { return mission_.legs[leg_]; }
+    bool travelTurnConfirmed() const { return travelTurnConfirmed_; }
     Progress service(float yaw, uint32_t sequence, float &x, float &y);
 
 private:
@@ -36,6 +37,7 @@ private:
     bool qrDepartureReplanned_ = false;
     float qrStartCorrectionLimitRad_ = 0;
     std::size_t leg_ = 0, pathIndex_ = 0;
+    bool travelTurnConfirmed_ = false;
     Phase phase_ = Phase::Dispatch;
     GridChassisTest::HeadingArrival headingArrival_;
     float targetYaw_ = 0, turnTravel_ = 0, plannedTurn_ = 0;

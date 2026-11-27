@@ -32,7 +32,12 @@ bool rawAreaTravelPending = false;
 
 namespace
 {
-constexpr float FINAL_ARM_STOW_ANGLE = 1350.0f; // [实机必调] 1350=135度
+static_assert(ArmConfig::M5_STOW_ANGLE >= Config::BASE_MIN_ANGLE &&
+              ArmConfig::M5_STOW_ANGLE <= Config::BASE_MAX_ANGLE,
+              "Startup M5 angle must be within the base travel limits");
+static_assert(ArmConfig::M6_START_EXTENSION_TENTH_MM >= Config::HORIZONTAL_RESET_POSITION &&
+              ArmConfig::M6_START_EXTENSION_TENTH_MM <= Config::HORIZONTAL_MAX_POSITION,
+              "Startup M6 extension must be within the horizontal travel limits");
 constexpr uint8_t FILL_LIGHT_COMMAND_HEADER = 0xA5;
 constexpr uint8_t FILL_LIGHT_COMMAND_ON = 0x01;
 constexpr uint8_t FILL_LIGHT_COMMAND_OFF = 0x00;
@@ -806,11 +811,32 @@ void FinalTask_SetArmStowed(bool stowed)
                      Config::M7_LIFT_VELOCITY,
                      Config::M7_LIFT_ACCELERATION);
     }
+    if (stowed)
+    {
+        const float extension = ArmConfig::M6_START_EXTENSION_TENTH_MM;
+        const bool moveM6 = fabsf(horizontalCommandPosition - extension) > 0.5f;
+        if (moveM6)
+        {
+            Serial.print("START PREPARE: M6 extension(0.1mm)=");
+            Serial.println(extension);
+            startHorizontalMove(extension);
+        }
+        const uint32_t m6StartedAt = millis();
+        baseAxis.moveTo(ArmConfig::M5_STOW_ANGLE);
+        if (moveM6)
+        {
+            const uint32_t waitMs = phaseDelayMs(activeActionMotion->m6SettleMs);
+            const uint32_t elapsed = millis() - m6StartedAt;
+            if (elapsed < waitMs) delay(waitMs - elapsed);
+            clearTtlReceiveBuffer();
+        }
+        return;
+    }
     if (fabsf(horizontalCommandPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {
         moveHorizontal(Config::HORIZONTAL_RESET_POSITION);
     }
-    baseAxis.moveTo(stowed ? FINAL_ARM_STOW_ANGLE : 0.0f);
+    baseAxis.moveTo(ArmConfig::M5_WORK_ANGLE);
 }
 
 void FinalTask_BeginAreaArmReset(bool rawArea)

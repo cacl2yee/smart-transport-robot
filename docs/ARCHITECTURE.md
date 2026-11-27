@@ -40,8 +40,8 @@ storageController.moveToSlot(slotNumber);
 
 ## 整车状态流程
 
-1. `START_WAIT`：等待串口屏选择启停区和PB9实体启动键。
-2. `ARM_INITIALIZE`：初始化机械臂，夹爪闭合，M5收纳，重新使能底盘。
+1. `START_WAIT` 等待串口屏选择启停区和 PB9 实体启动键。按下 PB9 后先收回 M6，再松爪和发车。
+2. `ARM_INITIALIZE` 初始化机械臂并闭爪，随后并行转动 M5 和伸出 M6。选区姿态在 `ArmConfig.h` 中用 `M5_STOW_ANGLE` 和 `M6_START_EXTENSION_TENTH_MM` 独立设置，默认 135° 和 70 mm。两轴准备结束后重新使能底盘。
 3. `START_DELAY`：等待IMU有效并完成出发前稳定等待。
 4. `MOVE_COMMAND/MOVE_WAIT`：按`RouteConfig::ROUTE`下发并等待底盘线段。
 5. `WAIT_QR_RESULT`：首次离开二维码区时等待合法任务码。
@@ -70,7 +70,7 @@ storageController.moveToSlot(slotNumber);
 
 ### 行驶中M7识别姿态准备（2026-10-19）
 
-`POINT_WAIT`先发出离区机械臂复位和ID5出口复位，再通过`arm.beginDigitAreaTravel()`排队下一次识别准备。主循环持续调用`arm.service()`，按以下顺序推进，不在M7运动期间阻塞底盘STEP脉冲：
+`POINT_WAIT` 先发出离区机械臂复位和 ID5 出口复位。原料区离站后保持 M7 高位，普通路线在离站航向校正成功后排队识别准备，网格路线在第一个转向完成且陀螺仪确认下一直线路段的航向后排队。粗加工区离站时在 `POINT_WAIT` 排队。主循环持续通过 `arm.service()` 推进识别准备，底盘继续输出 STEP 脉冲。
 
 1. 等待原料/数字区原有M5/M6/M7离区复位结束，再切换共享控制对象。
 2. ID5保持出口复位角，不在途中转到识别角，也不等待识别角停稳。

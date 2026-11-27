@@ -91,24 +91,37 @@ constexpr bool lateralTrimUsesBoundedTravel()
 }
 static_assert(lateralTrimUsesBoundedTravel(), "Lateral corrections must respect distance and clearance limits");
 
+static_assert(static_cast<int>(120 * parkingLongitudinalRatio(30.0) + 0.5) == 208 &&
+              static_cast<int>(120 * parkingLongitudinalRatio(45.0) + 0.5) == 120 &&
+              static_cast<int>(120 * parkingLongitudinalRatio(60.0) + 0.5) == 69,
+              "Departure angle is measured from the longitudinal direction");
+
 constexpr bool qrEntryPrefersAlignedLane()
 {
     const Point parking = ZONE_1_LAYOUT.parking;
-    const Point aligned{QR_STOP.position.x, parking.y};
+    const Point aligned = parkingDepartureAt(parking, QR_STOP.position.x);
+    const Point preferred = parkingDepartureAt(parking, QR_STOP.position.x + 20);
     Point departure{};
-    if (!chooseQrLane(Map{}, parking, departure) || departure.x != aligned.x || departure.y != parking.y) return false;
-    if (!chooseQrLane(Map{}, parking, departure, 20) || departure.x != aligned.x + 20) return false;
-
-    const Point half = bodyHalfExtents(START_FACING);
-    const Obstacle edge{{aligned.x - half.x - 20, parking.y}, OBSTACLE_RADIUS_MM};
-    const Map restricted{&edge, 1};
-    if (restricted.translationClearBetween(parking, aligned, half) || !chooseQrLane(restricted, parking, departure))
-        return false;
-    const auto motion = travelBetween(departure, QR_STOP.position, START_FACING);
-    return departure.x > aligned.x && travelAllowed(motion) && motion.leftMm != 0 &&
-           restricted.translationClearBetween(parking, departure, half) && qrApproachClear(restricted, departure, QR_STOP.position);
+    if (!chooseQrLane(Map{}, parking, departure) || departure.x != aligned.x || departure.y != aligned.y) return false;
+    return chooseQrLane(Map{}, parking, departure, 20) &&
+           departure.x == preferred.x && departure.y == preferred.y;
 }
-static_assert(qrEntryPrefersAlignedLane(), "QR entry should use an aligned departure when possible and blend a clear lateral trim");
+static_assert(qrEntryPrefersAlignedLane(), "QR entry keeps the departure column at the configured angle");
+
+constexpr bool parkingDiagonalChecksSweptFootprint()
+{
+    const Point parking{2250, 2250}, departure{2030, 2030};
+    const Point half = bodyHalfExtents(START_FACING);
+    const Obstacle edge{{departure.x - half.x - 20, parking.y}, OBSTACLE_RADIUS_MM};
+    const Map restricted{&edge, 1};
+    if (restricted.sweptTranslationClear(parking, departure, half) ||
+        !parkingApproachClear(restricted, parking, departure, parkingFieldBounds(parking)))
+        return false;
+
+    const Obstacle onDiagonal{{departure.x, departure.y - half.y + OBSTACLE_RADIUS_MM}, OBSTACLE_RADIUS_MM};
+    return !parkingApproachClear({&onDiagonal, 1}, parking, departure, parkingFieldBounds(parking));
+}
+static_assert(parkingDiagonalChecksSweptFootprint(), "Parking diagonal checks the swept footprint against obstacles");
 
 constexpr bool singleTurnPath(const Path &path, const RouteGrid &grid = ZONE_1_GRID)
 {
@@ -149,11 +162,13 @@ constexpr bool safeMission(const Mission &mission, const RouteGrid &grid, const 
     const Point lane = grid.layout.handoff;
     const Box parkingBounds = parkingFieldBounds(parking);
     const Point parkingHalf = bodyHalfExtents(START_FACING);
-    if (!map.sweptTranslationClear(parking, mission.departure, parkingHalf, parkingBounds) ||
+    const Point expectedDeparture = parkingDepartureAt(parking, mission.departure.x);
+    if (mission.departure.x >= parking.x || mission.departure.y != expectedDeparture.y ||
+        !parkingApproachClear(map, parking, mission.departure, parkingBounds) ||
         !map.sweptTranslationClear(lane, parking, parkingHalf, parkingBounds))
         return false;
     const RouteNode origin = nodeAtPosition(lane, START_FACING, grid);
-    RouteNode at = origin;
+    RouteNode at = nodeAtPosition(mission.departure, START_FACING, grid);
     std::size_t firstLeg = 0;
     if (mission.directQrApproach)
     {
@@ -162,7 +177,7 @@ constexpr bool safeMission(const Mission &mission, const RouteGrid &grid, const 
         const Path &qr = mission.legs[0];
         if (qr.count != 1 || qr.nodes[0] != at || !map.turnClearAt(qrStop.position) ||
             !travelAllowed(travelBetween(mission.departure, qrStop.position, START_FACING)) ||
-            !qrApproachClear(map, mission.departure, qrStop.position, parkingBounds)) return false;
+            !parkingApproachClear(map, mission.departure, qrStop.position, parkingBounds)) return false;
         firstLeg = 1;
     }
     for (std::size_t leg = firstLeg; leg < LEG_COUNT; ++leg)
