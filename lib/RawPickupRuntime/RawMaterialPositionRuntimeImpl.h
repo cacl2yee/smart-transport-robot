@@ -203,6 +203,9 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
     const uint32_t started = millis();
     RawMaterialPositioning::CorrectionInterval m6Correction;
     bool assistLimitLogged = false;
+    constexpr uint32_t targetArrivalSettleMs = RawMaterialPositionConfig::NeighborRetarget::TARGET_ARRIVAL_SETTLE_MS;
+    uint32_t targetArrivedAt = 0;
+    bool settlingAfterArrival = false;
     RawMaterialChassisAssist::NoColorSearch noColorSearch;
     RawMaterialChassisAssist::InwardCorrection inwardCorrection;
     noColorSearch.reset(millis());
@@ -214,7 +217,7 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
         const bool frameReceived = camera.poll(frame);
         const bool holdingForArrival = rawMaterialTracker.waitingAt(site);
         const auto emptySearch = searchRawNoColor(noColorSearch, frameReceived ? frame.color : 0, site,
-                                                  target.locked || holdingForArrival);
+                                                  target.locked || holdingForArrival || settlingAfterArrival);
         if (emptySearch == RawNoColorResult::Failed) return RawNeighborResult::Failed;
         if (emptySearch == RawNoColorResult::Moved) { lockGate.reset(); continue; }
         if (!frameReceived) { delay(1); continue; }
@@ -231,8 +234,11 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
             tracking.action == RawMaterialTracking::Action::WaitHere)
         {
             // 当前颜色即将转走时保持预定位姿态，目标色到达后才允许校正和锁定。
-            if (tracking.action == RawMaterialTracking::Action::WaitHere && !holdingForArrival)
-                Serial.println("RAW SITE: hold pose until target color arrives");
+            if (tracking.action == RawMaterialTracking::Action::WaitHere)
+            {
+                settlingAfterArrival = false;
+                if (!holdingForArrival) Serial.println("RAW SITE: hold pose until target color arrives");
+            }
             lockGate.reset(); rawChassisAssist.resetGate(); inwardCorrection.resetGate();
             continue;
         }
@@ -243,6 +249,23 @@ RawNeighborResult recognizeRawNeighbor(uint8_t expectedColor)
             observeRawMaterialMemory({frame.dx - vision.centerXOffsetPx,
                                       ignoreY ? 0 : frame.dy - vision.centerYOffsetPx, frame.color});
             lockGate.reset(); rawChassisAssist.resetGate(); inwardCorrection.resetGate();
+            continue;
+        }
+        if (!target.locked && holdingForArrival && tracking.action == RawMaterialTracking::Action::Target &&
+            targetArrivalSettleMs > 0)
+        {
+            targetArrivedAt = millis();
+            settlingAfterArrival = true;
+            Serial.print("RAW SITE: target color arrived, settle(ms)="); Serial.println(targetArrivalSettleMs);
+        }
+        if (settlingAfterArrival)
+        {
+            if (millis() - targetArrivedAt >= targetArrivalSettleMs)
+            {
+                settlingAfterArrival = false;
+                camera.discard();
+                noColorSearch.reset(millis());
+            }
             continue;
         }
         const int dx = frame.dx - vision.centerXOffsetPx;

@@ -16,17 +16,17 @@ struct Compensation
 namespace Coarse
 {
 // 单位0.1度：正值增大M5底座角，负值减小；-15表示-1.5度。
-constexpr float M5_COMPENSATION_TENTH_DEG = -15.0f;
+constexpr float M5_COMPENSATION_TENTH_DEG = -25.0f;
 // 单位0.1mm：正值使M6伸长，负值收回；27表示向外2.7mm。
-constexpr float M6_COMPENSATION_TENTH_MM = 27.0f;
+constexpr float M6_COMPENSATION_TENTH_MM = 35.0f;
 constexpr Compensation VALUE = {M5_COMPENSATION_TENTH_DEG, M6_COMPENSATION_TENTH_MM};
 } // namespace Coarse
 
 // 第一轮暂存区地面放置；第二轮单点耦合继承本轮坐标，不重复补偿。
 namespace Temporary
 {
-constexpr float M5_COMPENSATION_TENTH_DEG = -15.0f;
-constexpr float M6_COMPENSATION_TENTH_MM = 27.0f;
+constexpr float M5_COMPENSATION_TENTH_DEG = -25.0f;
+constexpr float M6_COMPENSATION_TENTH_MM = 35.0f;
 constexpr Compensation VALUE = {M5_COMPENSATION_TENTH_DEG, M6_COMPENSATION_TENTH_MM};
 } // namespace Temporary
 

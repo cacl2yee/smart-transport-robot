@@ -8,7 +8,7 @@ namespace RawMaterialPositionConfig
 // 邻位抓取总开关；两侧M5/M6偏移独立标定。
 // false时继续使用原来的单固定点抓取，颜色记忆及二维码显示照常工作。
 constexpr bool ENABLED = true;
-constexpr float M6_MAX_POSITION_TENTH_MM = 1600.0f; // 当前标定上限140mm，单位0.1mm
+constexpr float M6_MAX_POSITION_TENTH_MM = 1580.0f; // 当前标定上限140mm，单位0.1mm
 
 // 首个参考坐标尚未固定时的独立伸长限制，固定后邻位继续使用上面的总行程上限。
 namespace FirstReference
@@ -23,6 +23,8 @@ constexpr bool ENABLED = true;
 // 仅未锁定的邻位定位：原M6动作等待后额外等待再清帧识别；单位ms，不乘时间系数。
 // 现在位、已锁定邻位及连续同位的姿态复用均不增加这段等待。
 constexpr uint32_t POST_PREEXTENSION_WAIT_MS = 700;
+// 未锁定邻位原地等到目标色后，校正姿态前的等待，单位 ms。0 表示立即校正。
+constexpr uint32_t TARGET_ARRIVAL_SETTLE_MS = 500;
 constexpr uint16_t COLOR_CONFIRM_FRAMES = 3;
 constexpr uint32_t COLOR_CONFIRM_MS = 90;
 constexpr uint32_t FRAME_GAP_MS = 150;

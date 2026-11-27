@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include "Heading.h"
 #include "Zone1Map.h"
 #include "Zone2Map.h"
 
@@ -141,13 +142,49 @@ constexpr Point bodyHalfExtents(Facing facing)
 }
 
 constexpr Facing START_FACING = Facing::North;
-// 仅出发与最终入位横移。切到有转向净空的内侧列后才执行规划路径。
+// 普通出库与最终入位相对停车点的横向距离。
 constexpr int PARKING_SIDE_SHIFT_MM = 120;
+// 出库轨迹相对前进或倒车方向、朝场地内侧横移的夹角，单位为度。
+constexpr float PARKING_DEPARTURE_ANGLE_DEG = 60.0f;
 static_assert(PARKING_SIDE_SHIFT_MM > 0, "Parking shift must move toward the inner lane");
+static_assert(PARKING_DEPARTURE_ANGLE_DEG > 0.0f && PARKING_DEPARTURE_ANGLE_DEG < 90.0f,
+              "Parking departure angle must be between 0 and 90 degrees");
 
 constexpr Point shiftedParkingPosition(Point parking)
 {
     return {parking.x - PARKING_SIDE_SHIFT_MM, parking.y};
+}
+
+constexpr double parkingLongitudinalRatio(double angleDeg)
+{
+    // 网格坐标在编译期生成，C++17 需要可在常量表达式中求值的正弦。
+    const auto sine = [](double radians) constexpr {
+        const double negativeSquared = -radians * radians;
+        double term = radians;
+        double sum = term;
+        for (int n = 2; n <= 16; n += 2)
+        {
+            term *= negativeSquared / (n * (n + 1));
+            sum += term;
+        }
+        return sum;
+    };
+    const double angle = angleDeg * (PI_RAD / 180.0);
+    return sine(PI_RAD / 2.0 - angle) / sine(angle);
+}
+
+constexpr double PARKING_DEPARTURE_LONGITUDINAL_RATIO =
+    parkingLongitudinalRatio(PARKING_DEPARTURE_ANGLE_DEG);
+
+constexpr Point parkingDepartureAt(Point parking, int laneX)
+{
+    const int lateral = parking.x - laneX;
+    if (lateral <= 0) return {laneX, parking.y};
+    const double requested = lateral * PARKING_DEPARTURE_LONGITUDINAL_RATIO;
+    // 毫米坐标至少保留 1 mm 的纵向位移，超出场地的请求交给净空检查拒绝。
+    const int longitudinal = requested >= FIELD_MM ? FIELD_MM :
+        (requested < 0.5 ? 1 : static_cast<int>(requested + 0.5));
+    return {laneX, parking.y + (parking.y < FIELD_MM / 2 ? longitudinal : -longitudinal)};
 }
 
 constexpr Box parkingFieldBounds(Point parking)
