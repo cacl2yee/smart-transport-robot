@@ -7,4 +7,7 @@
 void Showcase_Setup();
 void Showcase_Loop();
 
+// 整车已初始化串口和底盘，屏幕选择展示后立即开始第一轮。
+void Showcase_StartFromScreen();
+
 #endif

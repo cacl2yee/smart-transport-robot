@@ -7,7 +7,7 @@ namespace GridChassisTest
 class ScreenInput
 {
 public:
-    enum class Event { None, Obstacles, InvalidObstacles, Zone1, Zone2 };
+    enum class Event { None, Obstacles, InvalidObstacles, Zone1, Zone2, Showcase };
 
     constexpr bool obstaclesReceived() const { return obstaclesReceived_; }
     constexpr ObstacleMask mask() const { return mask_; }
@@ -58,6 +58,7 @@ public:
             prefixLength_ = 0;
             if (byte == '1' || byte == 1) return Event::Zone1;
             if (byte == '2' || byte == 2) return Event::Zone2;
+            if (byte == '3' || byte == 3) return Event::Showcase;
             break;
         }
         return Event::None;

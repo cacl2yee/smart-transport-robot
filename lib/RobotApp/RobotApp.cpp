@@ -13,6 +13,7 @@
 #include "ArmController.h"
 #include "GripperController.h"
 #include "TaskPlanner.h"
+#include "ShowcaseRuntime.h"
 #ifdef ROBOT_GRID_CHASSIS
 #include "GridChassisTest/Config.h"
 #include "GridChassisTest/PositionConfig.h"
@@ -62,6 +63,7 @@ StorageController storageController;
 enum MoveState
 {
     START_WAIT,
+    SHOWCASE,
     ARM_INITIALIZE,
     START_DELAY,
     MOVE_COMMAND,
@@ -91,6 +93,7 @@ const char *moveStateName(MoveState state)
     switch (state)
     {
     case START_WAIT: return "START_WAIT";
+    case SHOWCASE: return "SHOWCASE";
     case ARM_INITIALIZE: return "ARM_INITIALIZE";
     case START_DELAY: return "START_DELAY";
     case MOVE_COMMAND: return "MOVE_COMMAND";
@@ -265,7 +268,23 @@ void updateStartButton()
 
 void selectStartZone(uint8_t zone)
 {
-    if (moveState != START_WAIT || (zone != 1 && zone != 2))
+    if (moveState != START_WAIT)
+    {
+        return;
+    }
+    if (zone == 3)
+    {
+        if (!ENABLE_VISION_PICKUP) return;
+        moveState = SHOWCASE;
+        chassis.stopImmediately();
+        Serial_TJCHMI.print("page run\xff\xff\xff");
+        Serial_TJCHMI.print("t1.txt=\"SHOWCASE\"\xff\xff\xff");
+        Serial_TJCHMI.print("x0.val=0\xff\xff\xff");
+        Serial_TJCHMI.print("t3.txt=\"\"\xff\xff\xff");
+        Showcase_StartFromScreen();
+        return;
+    }
+    if (zone != 1 && zone != 2)
     {
         return;
     }
@@ -343,6 +362,9 @@ void updateScreenInput()
         case Event::Zone2:
             selectStartZone(2);
             break;
+        case Event::Showcase:
+            selectStartZone(3);
+            break;
         case Event::None:
             break;
         }
@@ -366,13 +388,17 @@ void updateScreenInput()
             {
                 selectStartZone(2);
             }
+            else if (strcmp(screenRxBuffer, "SEL:3") == 0)
+            {
+                selectStartZone(3);
+            }
             screenRxLength = 0;
             continue;
         }
 
         // TJC数值属性可能按4字节小端格式输出：
-        // SEL:1 = 53 45 4C 3A 01 00 00 00 0D 0A，需把0x01/0x02转成ASCII。
-        if ((incoming == 1 || incoming == 2) &&
+        // SEL:3 = 53 45 4C 3A 03 00 00 00 0D 0A。
+        if (incoming >= 1 && incoming <= 3 &&
             screenRxLength == 4 &&
             memcmp(screenRxBuffer, "SEL:", 4) == 0)
         {
@@ -381,7 +407,7 @@ void updateScreenInput()
             continue;
         }
 
-        // 同时兼容屏幕直接发送ASCII的SEL:1/SEL:2，忽略0x00和0xFF。
+        // 兼容 ASCII 数字 1、2、3，忽略 0x00 和 0xFF。
         if (incoming >= 0x20 && incoming <= 0x7E)
         {
             if (screenRxLength < sizeof(screenRxBuffer) - 1)
@@ -389,7 +415,7 @@ void updateScreenInput()
                 screenRxBuffer[screenRxLength++] = incoming;
                 if (screenRxLength == 5 &&
                     memcmp(screenRxBuffer, "SEL:", 4) == 0 &&
-                    (screenRxBuffer[4] == '1' || screenRxBuffer[4] == '2'))
+                    screenRxBuffer[4] >= '1' && screenRxBuffer[4] <= '3')
                 {
                     selectStartZone(screenRxBuffer[4] - '0');
                     screenRxLength = 0;
@@ -1067,10 +1093,10 @@ void RobotApp_Setup()
     Serial_QR.begin(QR_BAUDRATE);
     delay(200);
 #ifdef ROBOT_GRID_CHASSIS
-    Serial.println("GRID WAIT_OBS then SEL:1 or SEL:2");
+    Serial.println("GRID WAIT_OBS then SEL:1 or SEL:2; SEL:3 starts showcase");
 #else
     Serial_TJCHMI.print("page prepare\xff\xff\xff");
-    Serial.println("Waiting for start-zone selection: SEL:1 or SEL:2");
+    Serial.println("Waiting for start-zone selection: SEL:1 or SEL:2; SEL:3 starts showcase");
 #endif
 
     chassis.begin();
@@ -1103,6 +1129,12 @@ void RobotApp_Loop()
         lastLoggedState = moveState;
     }
 
+    if (moveState == SHOWCASE)
+    {
+        Showcase_Loop();
+        return;
+    }
+
     // 底盘动作只设置目标，必须持续service()输出脉冲。
 #ifdef ROBOT_GRID_CHASSIS
     updateImu();
@@ -1126,6 +1158,9 @@ void RobotApp_Loop()
 
     switch (moveState)
     {
+    case SHOWCASE:
+        break;
+
     case START_WAIT:
         if (startZoneSelected && armHardwareReady && startFlag)
         {

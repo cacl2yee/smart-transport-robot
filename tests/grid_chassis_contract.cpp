@@ -243,6 +243,9 @@ constexpr bool screenProtocol()
         feedScreen(input, "0\r\n") != Event::Obstacles || !input.obstaclesReceived() || input.mask() != 0) return false;
     if (feedScreen(input, "SEL:1") != Event::Zone1 ||
         feedScreen(input, "\rSEL:\x02\x00\x00\x00\r\n") != Event::Zone2) return false;
+    if (feedScreen(input, "SEL:3") != Event::Showcase ||
+        feedScreen(input, "\rSEL:\x03\x00\x00\x00\r\n") != Event::Showcase ||
+        feedScreen(input, "SEL:4\r\n") != Event::None || input.mask() != 0) return false;
     if (feedScreen(input, "\x01\xff\xff\xff" "e\x03\x02\x00\xff\xff\xff" "SEL:1") != Event::Zone1 ||
         feedScreen(input, "SEL:\x00\x02\x00\x00") != Event::Zone2) return false;
     if (feedScreen(input, "\rOBS:33554431\r\n") != Event::Obstacles || input.mask() != MAX_OBSTACLE_MASK) return false;

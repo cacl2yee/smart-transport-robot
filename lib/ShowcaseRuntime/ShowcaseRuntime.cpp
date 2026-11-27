@@ -101,6 +101,18 @@ bool initializeArm()
     return false;
 }
 
+bool beginShowcase(ShowcaseState firstState)
+{
+    synchronizeStartButton();
+    if (!initializeArm())
+    {
+        state = ShowcaseState::Fault;
+        return false;
+    }
+    state = firstState;
+    return true;
+}
+
 void enterFault(Diagnostics::FaultCode code, const char *detail)
 {
     Diagnostics::logFault(code, detail);
@@ -113,22 +125,24 @@ void Showcase_Setup()
 {
     Serial.begin(RobotConfig::SERIAL_BAUDRATE);
     pinMode(RobotConfig::START_BUTTON_PIN, INPUT_PULLUP);
-    synchronizeStartButton();
 
     // 展示环境不移动底盘，但仍初始化并持续服务四轮，使底盘保持停车。
     chassis.begin();
 
     Serial.println();
     Serial.println("=== SHOWCASE: PLACE ON GROUND AND PICK BACK ===");
-    if (!initializeArm())
-    {
-        state = ShowcaseState::Fault;
-        return;
-    }
-
-    state = ShowcaseState::WaitForStart;
+    if (!beginShowcase(ShowcaseState::WaitForStart)) return;
     Serial.println("READY: load slots 1/2/3, then press PB9 once");
     Serial.println("Each PB9 press runs one cycle; press again after completion to repeat");
+}
+
+void Showcase_StartFromScreen()
+{
+    if (beginShowcase(ShowcaseState::PrepareDigitArea))
+    {
+        // 支持先选过启停区 1/2 并完成收臂准备的情况。
+        arm.setStowed(false);
+    }
 }
 
 void Showcase_Loop()
