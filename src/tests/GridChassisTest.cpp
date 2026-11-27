@@ -180,6 +180,7 @@ void pollScreen()
         case ScreenInput::Event::Zone2:
             selectStartZone(2);
             break;
+        case ScreenInput::Event::Showcase:
         case ScreenInput::Event::None:
             break;
         }
