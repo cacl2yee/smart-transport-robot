@@ -97,19 +97,22 @@ M7深度均从软件高位零点向下计，750表示下降75mm。增大表示�
 
 ## 识别2、3推算1的独立补偿
 
-修改 `include/Digit1PredictionConfig.h`，不再修改 `VisionConfig.h`。以下三组各自声明M5、M6数值，初始保留原来的-15、27：
+数字 1 的预测补偿参数在 `include/Digit1PredictionConfig.h`。整车按屏幕选择的启停区读取对应作业区的参数。
 
-| 参数组（前缀`Digit1PredictionConfig::`） | 生效场景 |
-|---|---|
-| `Coarse` | 整车粗加工区；Showcase粗加工放置与夹回 |
-| `Temporary` | 第一轮暂存区地面放置 |
-| `PutTest` | 独立`puttest`环境 |
+| 参数组（前缀 `Digit1PredictionConfig::`） | 生效场景 | M5 / M6 初始值 |
+|---|---|---|
+| `Zone1::Coarse` | 启停区 1 的粗加工区 | -25 / 35 |
+| `Zone1::Temporary` | 启停区 1 的暂存区 | -25 / 35 |
+| `Zone2::Coarse` | 启停区 2 的粗加工区 | -25 / 35 |
+| `Zone2::Temporary` | 启停区 2 的暂存区 | -25 / 35 |
+| `Showcase` | 展示放置与夹回 | -25 / 35 |
+| `PutTest` | 独立放料测试 | -15 / 27 |
 
-每组的 `M5_COMPENSATION_TENTH_DEG` 单位为0.1度，正值增大M5角度，负值减小；当前-15表示-1.5度。`M6_COMPENSATION_TENTH_MM` 单位为0.1mm，正值向外伸长，负值向内收回；当前27表示向外2.7mm。
+每组的 `M5_COMPENSATION_TENTH_DEG` 单位为 0.1°，例如 -25 表示角度减小 2.5°。`M6_COMPENSATION_TENTH_MM` 单位为 0.1 mm，例如 35 表示向外伸长 3.5 mm。
 
 先将视觉记录的2、3号位转换到平面坐标，按`P1 = 2*P2 - P3`推算1号，再转换回M5/M6，叠加所选组的补偿，最后检查限位。2、3号位不叠加这组补偿。各动作已有的 `M5_TARGET_OFFSETS_TENTH_DEG[3]`、`M6_TARGET_OFFSETS_TENTH_MM[3]` 在取放时另行叠加，仍可分别调整。
 
-粗加工夹回使用已经补偿的记录姿态，以对准刚放下的物料。第二轮粗加工/暂存的单点耦合继承第一轮记录坐标，不重新执行2、3推算1，也不再次叠加本补偿。若Showcase每次重新识别2、3，则每次读取`Coarse`组。
+粗加工区夹回使用已经补偿的记录姿态。第二轮粗加工和暂存区的单点耦合使用第一轮记录的坐标。展示每轮重新识别数字 2、3，并读取 `Showcase` 组。
 
 ## 验证与调参示例
 

@@ -39,8 +39,7 @@ constexpr uint8_t FILL_LIGHT_ON = 0x01;
 constexpr uint8_t FILL_LIGHT_OFF = 0x00;
 constexpr uint8_t FILL_LIGHT_TAIL = 0x5A;
 
-// 数字1由2、3推算后的M5/M6补偿已独立到Digit1PredictionConfig.h，
-// 粗加工Coarse、第一轮暂存Temporary、独立PutTest分别调节。
+// 数字 1 的 M5/M6 补偿在 Digit1PredictionConfig.h 按启停区和作业区设置。
 } // namespace VisionConfig
 
 #endif

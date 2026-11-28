@@ -6,6 +6,7 @@
 #include "RobotConfig.h"
 #include "MotionConfig.h"
 #include "ArmConfig.h"
+#include "Digit1PredictionConfig.h"
 #include "VisionConfig.h"
 #include "RouteConfig.h"
 #include "Diagnostics.h"
@@ -1586,8 +1587,11 @@ void RobotApp_Loop()
         const TaskPlanner::TaskCode task =
             TaskPlanner::fromLegacyArrays(qr_int_str, qr_position);
         const TaskPlanner::AreaPlan plan = TaskPlanner::makeCoarsePlan(task, batch);
+        const auto &digit1Compensation = selectedStartZone == 2
+            ? Digit1PredictionConfig::Zone2::Coarse::VALUE
+            : Digit1PredictionConfig::Zone1::Coarse::VALUE;
         Serial_TJCHMI.print("t1.txt=\"COARSE\"\xff\xff\xff");
-        if (arm.processDigitArea(plan.sourceSlots, plan.targetDigits, true))
+        if (arm.processDigitArea(plan.sourceSlots, plan.targetDigits, true, digit1Compensation))
         {
             stateTime = millis();
             moveState = POINT_WAIT;
@@ -1607,10 +1611,14 @@ void RobotApp_Loop()
             TaskPlanner::fromLegacyArrays(qr_int_str, qr_position);
         const TaskPlanner::AreaPlan plan =
             TaskPlanner::makeTemporaryPlan(task, batch);
+        const auto &digit1Compensation = selectedStartZone == 2
+            ? Digit1PredictionConfig::Zone2::Temporary::VALUE
+            : Digit1PredictionConfig::Zone1::Temporary::VALUE;
         Serial_TJCHMI.print("t1.txt=\"TEMP PUT\"\xff\xff\xff");
         if (arm.processDigitArea(plan.sourceSlots,
                                  plan.targetDigits,
                                  false,
+                                 digit1Compensation,
                                  batch == 1,
                                  batch == 1
                                      ? ArmConfig::TEMPORARY_SECOND_PLACE_POSITION_TENTH_MM : -1.0f,

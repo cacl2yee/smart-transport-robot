@@ -5,6 +5,7 @@
 #include "ArmController.h"
 #include "Chassis.h"
 #include "Diagnostics.h"
+#include "Digit1PredictionConfig.h"
 #include "GripperController.h"
 #include "RobotConfig.h"
 
@@ -188,7 +189,8 @@ void Showcase_Loop()
         arm.clearCoarseCoordinates();
         if (arm.processDigitArea(SHOWCASE_SOURCE_SLOTS,
                                  SHOWCASE_TARGET_DIGITS,
-                                 true))
+                                 true,
+                                 Digit1PredictionConfig::Showcase::VALUE))
         {
             state = ShowcaseState::StartArmReset;
         }

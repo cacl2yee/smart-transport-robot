@@ -2,6 +2,7 @@
 #define FINAL_TASK_H
 
 #include <Arduino.h>
+#include "Digit1PredictionConfig.h"
 
 // 初始化最终任务机械臂。上电位置必须为：M5工作零位、M6近端、M7高位。
 bool FinalTask_InitArm();
@@ -75,6 +76,7 @@ void FinalTask_ClearCoarseCoordinates();
 bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
                                 const uint8_t targetDigits[3],
                                 bool pickBack,
+                                const Digit1PredictionConfig::Compensation &digit1Compensation,
                                 bool reuseTemporaryCoordinates = false,
                                 float placePosition = -1.0f,
                                 const uint8_t targetColors[3] = nullptr,

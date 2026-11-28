@@ -12,25 +12,49 @@ struct Compensation
     float m6TenthMm;
 };
 
-// 整车粗加工区，以及Showcase的粗加工放置/夹回。
+// M5 单位 0.1°，正值增大角度。M6 单位 0.1 mm，正值为伸出。
+namespace Zone1
+{
 namespace Coarse
 {
-// 单位0.1度：正值增大M5底座角，负值减小；-15表示-1.5度。
-constexpr float M5_COMPENSATION_TENTH_DEG = -25.0f;
-// 单位0.1mm：正值使M6伸长，负值收回；27表示向外2.7mm。
-constexpr float M6_COMPENSATION_TENTH_MM = 35.0f;
+constexpr float M5_COMPENSATION_TENTH_DEG = -20.0f;
+constexpr float M6_COMPENSATION_TENTH_MM = 30.0f;
 constexpr Compensation VALUE = {M5_COMPENSATION_TENTH_DEG, M6_COMPENSATION_TENTH_MM};
 } // namespace Coarse
 
-// 第一轮暂存区地面放置；第二轮单点耦合继承本轮坐标，不重复补偿。
+namespace Temporary
+{
+constexpr float M5_COMPENSATION_TENTH_DEG = -25.0f;
+constexpr float M6_COMPENSATION_TENTH_MM = 30.0f;
+constexpr Compensation VALUE = {M5_COMPENSATION_TENTH_DEG, M6_COMPENSATION_TENTH_MM};
+} // namespace Temporary
+} // namespace Zone1
+
+namespace Zone2
+{
+namespace Coarse
+{
+constexpr float M5_COMPENSATION_TENTH_DEG = -15.0f;
+constexpr float M6_COMPENSATION_TENTH_MM = 25.0f;
+constexpr Compensation VALUE = {M5_COMPENSATION_TENTH_DEG, M6_COMPENSATION_TENTH_MM};
+} // namespace Coarse
+
 namespace Temporary
 {
 constexpr float M5_COMPENSATION_TENTH_DEG = -25.0f;
 constexpr float M6_COMPENSATION_TENTH_MM = 35.0f;
 constexpr Compensation VALUE = {M5_COMPENSATION_TENTH_DEG, M6_COMPENSATION_TENTH_MM};
 } // namespace Temporary
+} // namespace Zone2
 
-// 独立puttest环境，仅调整这一组不会改变整车/Showcase。
+namespace Showcase
+{
+constexpr float M5_COMPENSATION_TENTH_DEG = -25.0f;
+constexpr float M6_COMPENSATION_TENTH_MM = 33.0f;
+constexpr Compensation VALUE = {M5_COMPENSATION_TENTH_DEG, M6_COMPENSATION_TENTH_MM};
+} // namespace Showcase
+
+// 独立 puttest 环境。
 namespace PutTest
 {
 constexpr float M5_COMPENSATION_TENTH_DEG = -15.0f;
