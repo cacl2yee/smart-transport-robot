@@ -237,11 +237,11 @@ struct MapLayout
           planningX(planningAxis(calibratedPositions, true)), planningY(planningAxis(calibratedPositions, false)),
           workStops{{{"QR", positions.qr, Facing::North},
                      {"RAW", positions.raw, Facing::West},
-                     {"COARSE", positions.coarse, Facing::East},
                      {"TEMPORARY", positions.temporary, Facing::South},
-                     {"RAW", positions.raw, Facing::West},
                      {"COARSE", positions.coarse, Facing::East},
-                     {"TEMPORARY", positions.temporary, Facing::South}}} {}
+                     {"RAW", positions.raw, Facing::West},
+                     {"TEMPORARY", positions.temporary, Facing::South},
+                     {"COARSE", positions.coarse, Facing::East}}} {}
 
     constexpr Point positionOf(Cell cell) const
     {

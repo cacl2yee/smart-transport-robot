@@ -75,10 +75,10 @@ void Maix::Maix_Init()
     delay(100);
 }
 
-void Maix::Maix_Follow(int RGB)
+void Maix::Maix_Follow(int color)
 {
-    unsigned char SendBuffer[4] = {0xAA, 0xCC, 0x00, 0xBB};
-    SendBuffer[2] = constrain(RGB, (int)Red, (int)LightBlue);
+    if (!isMaterialColor(color)) return;
+    const uint8_t SendBuffer[4] = {0xAA, 0xCC, static_cast<uint8_t>(color), 0xBB};
     Serial_Maix.write(SendBuffer,4);
     Serial_Maix.flush();                // 等待发送完成
 }

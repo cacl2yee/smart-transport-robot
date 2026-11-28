@@ -1,6 +1,7 @@
 #ifndef REWIND_RAW_MATERIAL_MEMORY_H
 #define REWIND_RAW_MATERIAL_MEMORY_H
 
+#include "MaterialColor.h"
 #include "RawMaterialMemoryConfig.h"
 
 namespace RawMaterialMemory
@@ -12,7 +13,7 @@ enum class Site : uint8_t { Anchor = 0, Previous = 1, Next = 2, Unknown = 255 };
 
 struct Position
 {
-    uint8_t color = 0; // 0=尚未知，1红/2黄/3蓝/4绿/5黑/6青
+    uint8_t color = 0; // 0=尚未知，其他值按 MaterialColor。
     bool picked = false;
     uint8_t storageSlot = 0;
     bool inferred = false;
@@ -48,7 +49,7 @@ public:
         for (uint8_t i = 0; i < Config::POSITION_COUNT; ++i)
         {
             palette_[i] = batchColors ? batchColors[i] : 0;
-            if (!validColor(palette_[i])) paletteValid_ = false;
+            if (!isMaterialColor(palette_[i])) paletteValid_ = false;
             for (uint8_t j = 0; j < i; ++j) if (palette_[i] == palette_[j]) paletteValid_ = false;
         }
         inferThird();
@@ -57,7 +58,7 @@ public:
     constexpr void discardUnconfirmedObservation() { resetCandidate(); }
     constexpr Site siteForColor(uint8_t color) const
     {
-        if (!validColor(color)) return Site::Unknown;
+        if (!isMaterialColor(color)) return Site::Unknown;
         if (state_.current.color == color) return state_.current.site;
         if (state_.next.color == color) return state_.next.site;
         if (state_.previous.color == color) return state_.previous.site;
@@ -86,7 +87,7 @@ public:
     }
     constexpr bool observe(uint8_t color, int dx, int dy, uint32_t now)
     {
-        if (!Config::ENABLED || !validColor(color) ||
+        if (!Config::ENABLED || !isMaterialColor(color) ||
             static_cast<float>(dx) * dx + static_cast<float>(dy) * dy >
                 Config::OBSERVE_CENTER_RADIUS_PX * Config::OBSERVE_CENTER_RADIUS_PX)
         { resetCandidate(); return false; }
@@ -107,7 +108,7 @@ public:
     // 原流程完成闭爪后立即记账并轮换一次，不等下一次识别；同一夹取事件不重复轮换。
     constexpr bool markPicked(uint8_t color, uint8_t storageSlot)
     {
-        if (!Config::ENABLED || !state_.referenceValid || !validColor(color) ||
+        if (!Config::ENABLED || !state_.referenceValid || !isMaterialColor(color) ||
             storageSlot < 1 || storageSlot > Config::POSITION_COUNT) return false;
         if (pickedSlots_[color] == storageSlot) return false;
         setObservedColor(color); // 夹取事实校准实际抓取工位，不额外轮换。
@@ -128,7 +129,7 @@ public:
     {
         if (!Config::ENABLED || !state_.referenceValid ||
             (site != Site::Anchor && site != Site::Previous && site != Site::Next) ||
-            !validColor(color) || siteForColor(color) == Site::Unknown ||
+            !isMaterialColor(color) || siteForColor(color) == Site::Unknown ||
             state_.previous.color == 0 || state_.current.color == 0 || state_.next.color == 0) return false;
         for (uint8_t i = 0; i < Config::POSITION_COUNT && siteForColor(color) != site; ++i) rotateClockwise();
         observedSite_ = site;
@@ -138,7 +139,6 @@ public:
         return true;
     }
 private:
-    static constexpr bool validColor(uint8_t color) { return color > 0 && color <= Config::MAX_COLOR; }
     constexpr Position position(uint8_t color, Site site) const
     { return {color, pickedSlots_[color] != 0, pickedSlots_[color], false, site}; }
     constexpr void resetCandidate()
@@ -172,7 +172,7 @@ private:
     constexpr bool commitColor(uint8_t color)
     {
         resetCandidate();
-        if (!validColor(color)) return false;
+        if (!isMaterialColor(color)) return false;
         if (advancedAfterPick_)
         {
             if (color == lastPickedColor_) return false; // 忽略刚抓走物料的旧图像。
@@ -216,7 +216,7 @@ private:
     }
     Snapshot state_{};
     Site observedSite_ = Site::Anchor;
-    uint8_t pickedSlots_[Config::MAX_COLOR + 1] = {};
+    uint8_t pickedSlots_[Black + 1] = {}; // 直接用颜色字节查找已放入的槽位。
     uint8_t palette_[Config::POSITION_COUNT] = {};
     uint8_t candidateColor_ = 0;
     uint16_t candidateFrames_ = 0;

@@ -40,11 +40,11 @@ struct RouteNode
 constexpr RouteNode ROUTE[] = {
     {POINT_QR, TRANSIT_HEADING_RAD},
     {POINT_RAW, RAW_WORK_HEADING_RAD},
-    {POINT_COARSE, COARSE_WORK_HEADING_RAD},
     {POINT_TEMPORARY, TEMP_WORK_HEADING_RAD},
+    {POINT_COARSE, COARSE_WORK_HEADING_RAD},
     {POINT_RAW, RAW_WORK_HEADING_RAD},
-    {POINT_COARSE, COARSE_WORK_HEADING_RAD},
     {POINT_TEMPORARY, TEMP_WORK_HEADING_RAD},
+    {POINT_COARSE, COARSE_WORK_HEADING_RAD},
     {POINT_FINISH, TRANSIT_HEADING_RAD}};
 #else
 constexpr RouteNode ROUTE[] = {
@@ -53,21 +53,26 @@ constexpr RouteNode ROUTE[] = {
     {POINT_CENTER, TRANSIT_HEADING_RAD},
     {POINT_RAW, RAW_WORK_HEADING_RAD},
 
-    // 第一轮：先走到(暂存区X, 粗加工区Y)，再转向暂存区，形成直角折线。
-    {POINT_COARSE, COARSE_WORK_HEADING_RAD},
-    {POINT_COARSE_TEMP_CORNER, TRANSIT_HEADING_RAD},
+    // 第一轮经中心到暂存区；返回中心后沿纵向通道去粗加工区。
+    {POINT_CENTER, TRANSIT_HEADING_RAD},
     {POINT_TEMPORARY, TEMP_WORK_HEADING_RAD},
+    {POINT_CENTER, TRANSIT_HEADING_RAD},
+    {POINT_COARSE_LANE_CORNER, TRANSIT_HEADING_RAD},
+    {POINT_COARSE, COARSE_WORK_HEADING_RAD},
 
-    // 暂存区 -> 第二轮原料区：经(暂存区X, 原料区Y)形成直角折线。
-    {POINT_TEMP_RAW_CORNER, TRANSIT_HEADING_RAD},
+    // 粗加工区沿原朝向退出，再经纵向通道返回原料区。
+    {POINT_COARSE_LANE_CORNER, TRANSIT_HEADING_RAD},
     {POINT_RAW, RAW_WORK_HEADING_RAD},
 
-    // 第二轮粗加工区 -> 暂存区沿用相同拐点和折线路线。
-    {POINT_COARSE, COARSE_WORK_HEADING_RAD},
-    {POINT_COARSE_TEMP_CORNER, TRANSIT_HEADING_RAD},
+    // 第二轮采用相同的作业顺序。
+    {POINT_CENTER, TRANSIT_HEADING_RAD},
     {POINT_TEMPORARY, TEMP_WORK_HEADING_RAD},
+    {POINT_CENTER, TRANSIT_HEADING_RAD},
+    {POINT_COARSE_LANE_CORNER, TRANSIT_HEADING_RAD},
+    {POINT_COARSE, COARSE_WORK_HEADING_RAD},
 
-    // 第二轮暂存区作业结束后，必须经过地图中心，再前往返程二维码区。
+    // 第二轮粗加工区作业结束后，经地图中心前往返程二维码区。
+    {POINT_COARSE_LANE_CORNER, TRANSIT_HEADING_RAD},
     {POINT_CENTER, TRANSIT_HEADING_RAD},
     {POINT_RETURN_QR, TRANSIT_HEADING_RAD},
     {POINT_FINISH, TRANSIT_HEADING_RAD}};
@@ -75,10 +80,13 @@ constexpr RouteNode ROUTE[] = {
 
 constexpr size_t ROUTE_COUNT = sizeof(ROUTE) / sizeof(ROUTE[0]);
 
-// 第二轮地图从“第一轮暂存区 -> 第二轮原料区”的拐点开始使用，
-// 覆盖第二轮原料区、粗加工区、暂存区及其两个折线拐点。
-constexpr size_t SECOND_ROUND_MAP_BEGIN_ROUTE_INDEX = 6;
-constexpr size_t SECOND_ROUND_MAP_END_ROUTE_INDEX = 10;
+#ifndef ROBOT_GRID_CHASSIS
+// 第二轮地图从第二次取料用到第二次粗加工离开停车点的拐点。
+constexpr size_t SECOND_ROUND_MAP_BEGIN_ROUTE_INDEX = 9;
+constexpr size_t SECOND_ROUND_MAP_END_ROUTE_INDEX = 15;
+static_assert(ROUTE[SECOND_ROUND_MAP_BEGIN_ROUTE_INDEX].point == POINT_RAW &&
+              ROUTE[SECOND_ROUND_MAP_END_ROUTE_INDEX].point == POINT_COARSE_LANE_CORNER);
+#endif
 } // namespace RouteConfig
 
 #endif

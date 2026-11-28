@@ -128,7 +128,9 @@ enum RoutePointId
     POINT_FINISH = 7,
     // 保留0-7既有编号；以下仅为折线路线的行驶拐点，不执行功能区任务。
     POINT_COARSE_TEMP_CORNER = 8,
-    POINT_TEMP_RAW_CORNER = 9
+    POINT_TEMP_RAW_CORNER = 9,
+    // 按本轮粗加工停车点的Y和中央纵向车道的X生成。
+    POINT_COARSE_LANE_CORNER = 10
 };
 
 // 四套完整地图：出发点1/2分别拥有第一轮和第二轮地图。

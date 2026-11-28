@@ -7,7 +7,7 @@ namespace RawMaterialPositionConfig
 {
 // 邻位抓取总开关；两侧M5/M6偏移独立标定。
 // false时继续使用原来的单固定点抓取，颜色记忆及二维码显示照常工作。
-constexpr bool ENABLED = true;
+constexpr bool ENABLED = false;
 constexpr float M6_MAX_POSITION_TENTH_MM = 1570.0f; // 当前标定上限140mm，单位0.1mm
 
 // 首个参考坐标尚未固定时的独立伸长限制，固定后邻位继续使用上面的总行程上限。

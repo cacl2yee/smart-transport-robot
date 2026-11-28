@@ -19,7 +19,7 @@ constexpr bool needsApproach(Site site, bool m6AtMaximum, uint8_t color, uint8_t
                              int dy, int8_t m6Sign, bool enabled = Config::ENABLED)
 {
     return enabled && (site == Site::Previous || site == Site::Next) && m6AtMaximum &&
-        expected > 0 && expected <= RawMaterialMemoryConfig::MAX_COLOR && color == expected &&
+        isMaterialColor(expected) && color == expected &&
         static_cast<float>(dy) * m6Sign > Config::OUTWARD_ERROR_PX;
 }
 
@@ -34,7 +34,7 @@ public:
     {
         return Config::ENABLED && Config::GRIP_AT_ASSIST_LIMIT &&
             (site == Site::Previous || site == Site::Next) && m6AtMaximum &&
-            expected > 0 && expected <= RawMaterialMemoryConfig::MAX_COLOR && color == expected &&
+            isMaterialColor(expected) && color == expected &&
             Config::MAX_APPROACH_MM > 0 && distance_ >= Config::MAX_APPROACH_MM;
     }
     constexpr float nextDistance(float outwardPx, float scaleMmPerPx) const
@@ -76,7 +76,7 @@ public:
                            bool enabled = Config::ENABLED && Config::NO_COLOR_SEARCH_ENABLED)
     {
         if (!enabled || holdPosition || (site != Site::Previous && site != Site::Next)) { reset(now); return false; }
-        if (color > 0 && color <= RawMaterialMemoryConfig::MAX_COLOR) { reset(now); return false; }
+        if (isMaterialColor(color)) { reset(now); return false; }
         if (!active_) { reset(now); return false; }
         return distance < Config::MAX_APPROACH_MM && now - since_ >= Config::NO_COLOR_WAIT_MS;
     }
@@ -93,8 +93,8 @@ public:
     constexpr Decision observe(uint8_t color, uint8_t expected, int signedOutwardPx,
                                float chassisDistance, float m6Position, float m6Minimum, uint32_t now)
     {
-        if (!Config::M6_INWARD_ENABLED || chassisDistance <= 0 || expected == 0 ||
-            expected > RawMaterialMemoryConfig::MAX_COLOR || color != expected ||
+        if (!Config::M6_INWARD_ENABLED || chassisDistance <= 0 ||
+            !isMaterialColor(expected) || color != expected ||
             signedOutwardPx >= -Config::M6_INWARD_ERROR_PX)
         { resetGate(); return Decision::None; }
         if (!active_ || now - lastFrameAt_ > Config::M6_INWARD_FRAME_GAP_MS)

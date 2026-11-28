@@ -33,6 +33,11 @@ constexpr uint32_t DIGIT_SEARCH_M6_INTERVAL_MS = 1000;
 // 实际目标始终受M6软件正负限位约束；已验证初始值：50。
 constexpr float DIGIT_SEARCH_M6_STEP_TENTH_MM = 400.0f;
 
+// 放料阶段额外的 M6 伸出量，单位 mm。
+constexpr float DIGIT_PLACE_M6_EXTRA_EXTENSION_MM = 5.0f;
+// 识别完成后，相机坐标系的 Y 修正量，单位 mm。
+constexpr float DIGIT_RESULT_CAMERA_Y_OFFSET_MM = 0.0f;
+
 // 与App_Vision保持一致的补光灯协议。只定义协议，不修改相机工程。
 constexpr uint8_t FILL_LIGHT_HEADER = 0xA5;
 constexpr uint8_t FILL_LIGHT_ON = 0x01;

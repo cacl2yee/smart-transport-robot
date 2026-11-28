@@ -9,8 +9,23 @@ constexpr Cell START_1 = cellContaining(ZONE_1_LAYOUT.parking);
 constexpr Cell START_2 = cellContaining(ZONE_2_LAYOUT.parking);
 constexpr auto &QR_STOP = ZONE_1_LAYOUT.workStops[0];
 constexpr auto &RAW_STOP = ZONE_1_LAYOUT.workStops[1];
-constexpr auto &COARSE_STOP = ZONE_1_LAYOUT.workStops[2];
-constexpr auto &TEMPORARY_STOP = ZONE_1_LAYOUT.workStops[3];
+constexpr auto &TEMPORARY_STOP = ZONE_1_LAYOUT.workStops[2];
+constexpr auto &COARSE_STOP = ZONE_1_LAYOUT.workStops[3];
+
+constexpr bool newWorkOrder(const MapLayout &layout, const MapPositions &positions)
+{
+    const auto &stops = layout.workStops;
+    for (std::size_t first : {std::size_t{1}, GridRobot::SECOND_RAW_LEG})
+    {
+        if (stops[first].cell != cellContaining(positions.raw) ||
+            stops[first + 1].cell != cellContaining(positions.temporary) ||
+            stops[first + 2].cell != cellContaining(positions.coarse)) return false;
+    }
+    return true;
+}
+static_assert(newWorkOrder(ZONE_1_LAYOUT, Zone1Map::POSITIONS) &&
+              newWorkOrder(ZONE_2_LAYOUT, Zone2Map::POSITIONS),
+              "Each round visits raw, temporary, then coarse in both start zones");
 
 constexpr bool uniqueCellNumbers()
 {
@@ -234,7 +249,7 @@ constexpr bool completesBothRounds(const Mission &mission, const RouteGrid &grid
     return true;
 }
 static_assert(completesBothRounds(START_1_DEMO, ZONE_1_GRID) && completesBothRounds(START_2_DEMO, ZONE_2_GRID),
-              "One QR visit, two raw/coarse/temporary rounds and return only after round two");
+              "One QR visit, two raw/temporary/coarse rounds and return only after round two");
 
 template<std::size_t N>
 constexpr ScreenInput::Event feedScreen(ScreenInput &input, const char (&bytes)[N])
@@ -301,10 +316,9 @@ constexpr bool gridRobotMission(uint8_t zone)
     const auto map = obstacles.map();
     const auto &grid = *routeGridForZone(zone);
     const auto &stops = grid.layout.workStops;
-    return obstacles.count == 2 && !map.sweptTranslationClear(stops[1].position, stops[2].position) &&
+    return obstacles.count == 2 &&
            GridRobot::planMission(map, grid, mission) && safeMission(mission, grid, map) &&
            mission.directQrApproach && mission.departure.x == stops[0].position.x + GridRobot::QR_APPROACH_LATERAL_TRIM_MM &&
-           singleTurnPath(mission.legs[GridRobot::SECOND_RAW_LEG], grid) &&
            completesBothRounds(mission, grid);
 }
 static_assert(gridRobotMission(1) && gridRobotMission(2),
@@ -375,9 +389,9 @@ static_assert(gridRobotLocalMovementClearance(), "Scanning and raw approach must
 constexpr bool obstacleForcesDetour()
 {
     const Point raw = RAW_STOP.position, coarse = COARSE_STOP.position;
-    Path direct;
+    Path direct, detour;
     const auto from = nodeAtPosition(raw, RAW_STOP.facing), target = nodeAtPosition(coarse, COARSE_STOP.facing);
-    if (!plan(Map{}, from, target, direct)) return false;
+    if (!plan(Map{}, from, target, direct) || !plan(DEMO_MAP, from, target, detour)) return false;
     const auto travelMm = [](const Path &p) constexpr {
         int distance = 0;
         for (std::size_t i = 1; i < p.count; ++i)
@@ -389,7 +403,7 @@ constexpr bool obstacleForcesDetour()
         return distance;
     };
     return Map{}.sweptTranslationClear(raw, coarse) && !DEMO_MAP.sweptTranslationClear(raw, coarse) &&
-        travelMm(START_1_DEMO.legs[2]) > travelMm(direct);
+        travelMm(detour) > travelMm(direct);
 }
 static_assert(obstacleForcesDetour(), "Raw to coarse must route around the obstacle rather than cross it");
 

@@ -28,25 +28,27 @@ public:
     bool rawPickupTravelReady() const;
     void beginRawArrivalColorMemory(const uint8_t colors[3]);
     void serviceRawArrivalColorMemory();
-    // 离开原料区/粗加工区后，复位结束即在行驶中准备下一次识别姿态。
-    // scanPositionTenthMm为M7下降深度，负值使用普通数字区识别位置。
-    // 第二轮暂存区固定预转向2号环物料。
-    void beginDigitAreaTravel(bool reuseTemporaryCoordinates = false,
-                              float scanPositionTenthMm = -1.0f);
+    // 离开工作区后，复位结束即在行驶中准备下一次识别姿态。
+    // scanPositionTenthMm为M7下降深度，负值使用本次识别配置的位置。
+    // 第二轮最终放料区固定预转向2号环物料。
+    void beginDigitAreaTravel(bool reuseStackingCoordinates = false,
+                              float scanPositionTenthMm = -1.0f,
+                              bool useBlackScan = false);
     bool prepareDigitAreaOnArrival();
 
     bool pickRawBatch(const uint8_t colors[3], const uint8_t slots[3],
                       bool secondRoundArrival = false);
-    // 展示每轮重新识别数字2、3前清除粗加工参考；不改变暂存区记录或硬件姿态。
-    void clearCoarseCoordinates();
+    // 展示每轮重新识别数字2、3前清除放后取回作业的坐标参考。
+    void clearPickBackCoordinates();
     bool processDigitArea(const uint8_t sourceSlots[3],
                           const uint8_t targetDigits[3],
                           bool pickBack,
                           const Digit1PredictionConfig::Compensation &digit1Compensation,
-                          bool reuseTemporaryCoordinates = false,
+                          float sideM6ExtensionTenthMm = -1.0f,
+                          bool reuseStackingCoordinates = false,
                           float placePositionTenthMm = -1.0f,
-                          const uint8_t targetColors[3] = nullptr,
-                          float scanPositionTenthMm = -1.0f);
+                          float scanPositionTenthMm = -1.0f,
+                          const uint8_t colors[3] = nullptr);
 };
 
 #endif

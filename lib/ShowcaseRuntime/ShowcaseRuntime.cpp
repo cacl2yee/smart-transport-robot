@@ -182,11 +182,11 @@ void Showcase_Loop()
         break;
 
     case ShowcaseState::PlaceAndPickBack:
-        // 完整动作顺序由正式粗加工区接口保证：
+        // 与整车共用放下再取回的流程：
         // 1. 每轮重新识别数字2、3并预测数字1；2. 从储料盘1/2/3依次取料并放到地面；
         // 3. 按相同顺序从地面夹回；4. 分别放回原储料盘。
-        // 展示每轮都清除粗加工参考，避免后续按键使用第二轮单点耦合分支。
-        arm.clearCoarseCoordinates();
+        // 展示每轮清除坐标参考，按键后重新识别全部数字位。
+        arm.clearPickBackCoordinates();
         if (arm.processDigitArea(SHOWCASE_SOURCE_SLOTS,
                                  SHOWCASE_TARGET_DIGITS,
                                  true,

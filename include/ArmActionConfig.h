@@ -65,11 +65,52 @@ struct GroundPlaceProfile
     const float *m6Offsets;
 };
 
+struct GripperCommand
+{
+    int angle;
+    uint16_t timeMs;
+    uint16_t powerMw;
+};
+
+struct PickupGrip
+{
+    GripperCommand open, close;
+    uint32_t openSettleMs, beforeCloseMs, afterCloseMs;
+};
+
+struct TrayPickupProfile
+{
+    const Motion *motion;
+    float trayAngle, m5Angle, m6Position, m7Depth;
+    uint16_t traySpeed, downVelocity, downAcceleration;
+    PickupGrip gripper;
+};
+
+struct GroundPickProfile
+{
+    const Motion *motion;
+    float approachDepth, pickupDepth;
+    uint16_t approachVelocity, approachAcceleration, downVelocity, downAcceleration;
+    uint32_t extraTravelWaitMs;
+    PickupGrip gripper;
+    const float *m5Offsets;
+    const float *m6Offsets;
+};
+
+struct TrayDropProfile
+{
+    const Motion *motion;
+    float depth;
+    uint16_t velocity, acceleration, traySpeed;
+    GripperCommand release;
+    uint32_t beforeReleaseMs, afterReleaseMs;
+};
+
 // 从原料转盘夹取（含原料视觉对准）
 namespace RawPick
 {
 constexpr float TIME_COEFFICIENT = 1.0f;
-constexpr float M5_MAX_SPEED_PPS = 120000.0f;
+constexpr float M5_MAX_SPEED_PPS = 10000.0f;
 constexpr float M5_ACCELERATION_PPS2 = 50000.0f;
 constexpr uint16_t M6_VELOCITY = 6000;
 constexpr uint16_t M6_ACCELERATION = 100;
@@ -82,23 +123,23 @@ constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_P
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
 constexpr float M7_SCAN_POSITION_TENTH_MM = 0.0f; // 原料识别固定在M7最高位，不再使用中间识别深度
 constexpr float M7_PICK_POSITION_TENTH_MM = 630.0f; // 现在位夹取深度
-constexpr float M7_PICK_PREVIOUS_POSITION_TENTH_MM = 600.0f; // 上一个位夹取深度
-constexpr float M7_PICK_NEXT_POSITION_TENTH_MM = 600.0f; // 下一个位夹取深度
+constexpr float M7_PICK_PREVIOUS_POSITION_TENTH_MM = 430.0f; // 上一个位夹取深度
+constexpr float M7_PICK_NEXT_POSITION_TENTH_MM = 430.0f; // 下一个位夹取深度
 constexpr float M6_INITIAL_POSITION_TENTH_MM = 30.0f; // 首件识别预伸
 constexpr uint16_t M7_PICK_VELOCITY = 65535;
 constexpr uint16_t M7_PICK_ACCELERATION = 255;
-constexpr int GRIPPER_OPEN_ANGLE_DEG = -80;
-constexpr uint16_t GRIPPER_OPEN_TIME_MS = 300; // 不乘时间系数，保留原openMax命令
+constexpr int GRIPPER_OPEN_ANGLE_DEG = -105;
+constexpr uint16_t GRIPPER_OPEN_TIME_MS = 150; // 不乘时间系数，保留原openMax命令
 constexpr uint16_t GRIPPER_OPEN_POWER_MW = 0;
 constexpr uint32_t GRIPPER_OPEN_SETTLE_MS = 200;
 constexpr int SECOND_ROUND_ENTRY_OPEN_ANGLE_DEG = -90;
 constexpr uint16_t SECOND_ROUND_ENTRY_OPEN_TIME_MS = 200; // 乘时间系数
 constexpr uint16_t SECOND_ROUND_ENTRY_OPEN_POWER_MW = 400;
-constexpr int GRIPPER_CLOSE_ANGLE_DEG = -10;
-constexpr uint16_t GRIPPER_CLOSE_TIME_MS = 170; // 乘时间系数
+constexpr int GRIPPER_CLOSE_ANGLE_DEG = -14;
+constexpr uint16_t GRIPPER_CLOSE_TIME_MS = 20;// 乘时间系数
 constexpr uint16_t GRIPPER_CLOSE_POWER_MW = 500;
-constexpr uint32_t BEFORE_GRIPPER_CLOSE_MS = 40; // 不乘时间系数
-constexpr uint32_t AFTER_GRIPPER_CLOSE_MS = 200;
+constexpr uint32_t BEFORE_GRIPPER_CLOSE_MS = 100; // 不乘时间系数
+constexpr uint32_t AFTER_GRIPPER_CLOSE_MS = 300;
 constexpr uint32_t M7_ARRIVAL_TIMEOUT_MS = 100; // 查询超时，不乘时间系数
 constexpr uint32_t PICK_HEIGHT_STABLE_MS = 100;
 constexpr uint32_t PICKUP_FRAME_WAIT_MS = 200;
@@ -136,7 +177,7 @@ constexpr uint32_t M7_SETTLE_MS = 300;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 370.0f;
+constexpr float M7_POSITION_TENTH_MM = 380.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 20000;
 constexpr uint16_t M7_DOWN_ACCELERATION = 255;
 constexpr uint16_t ID5_SPEED = 400;
@@ -167,7 +208,7 @@ constexpr uint32_t M7_SETTLE_MS = 300;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 390.0f;
+constexpr float M7_POSITION_TENTH_MM = 400.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 20000;
 constexpr uint16_t M7_DOWN_ACCELERATION = 250;
 constexpr uint16_t ID5_SPEED = 400;
@@ -176,7 +217,7 @@ constexpr int GRIPPER_OPEN_ANGLE_DEG = -42;
 constexpr uint16_t GRIPPER_OPEN_TIME_MS = 300;
 constexpr uint16_t GRIPPER_OPEN_POWER_MW = 400;
 constexpr uint32_t GRIPPER_OPEN_SETTLE_MS = 200;
-constexpr int GRIPPER_CLOSE_ANGLE_DEG = -10;
+constexpr int GRIPPER_CLOSE_ANGLE_DEG = -14;
 constexpr uint16_t GRIPPER_CLOSE_TIME_MS = 150;
 constexpr uint16_t GRIPPER_CLOSE_POWER_MW = 500;
 constexpr uint32_t AFTER_GRIPPER_CLOSE_MS = 90;
@@ -202,7 +243,7 @@ constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_P
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
 constexpr float M7_APPROACH_POSITION_TENTH_MM = 1300.0f;
-constexpr float M7_POSITION_TENTH_MM = 1460.0f; // 与放置深度独立，禁止从识别深度推导
+constexpr float M7_POSITION_TENTH_MM = 1470.0f; // 与放置深度独立，禁止从识别深度推导
 constexpr uint16_t M7_APPROACH_VELOCITY = 3000;
 constexpr uint16_t M7_APPROACH_ACCELERATION = 255;
 constexpr uint16_t M7_DOWN_VELOCITY = 3000;
@@ -213,13 +254,21 @@ constexpr int GRIPPER_OPEN_ANGLE_DEG = -42;
 constexpr uint16_t GRIPPER_OPEN_TIME_MS = 300;
 constexpr uint16_t GRIPPER_OPEN_POWER_MW = 400;
 constexpr uint32_t GRIPPER_OPEN_SETTLE_MS = 200;
-constexpr int GRIPPER_CLOSE_ANGLE_DEG = -10;
+constexpr int GRIPPER_CLOSE_ANGLE_DEG = -14;
 constexpr uint16_t GRIPPER_CLOSE_TIME_MS = 150;
 constexpr uint16_t GRIPPER_CLOSE_POWER_MW = 500;
 constexpr uint32_t AFTER_GRIPPER_CLOSE_MS = 50;
 // 基于视觉/耦合坐标的额外机械校准量，按1/2/3号环排列；默认不偏移。
 constexpr float M5_TARGET_OFFSETS_TENTH_DEG[3] = {0.0f, 0.0f, 0.0f};
 constexpr float M6_TARGET_OFFSETS_TENTH_MM[3] = {0.0f, 0.0f, 0.0f};
+constexpr GroundPickProfile PROFILE = {&MOTION,
+    M7_APPROACH_POSITION_TENTH_MM, M7_POSITION_TENTH_MM,
+    M7_APPROACH_VELOCITY, M7_APPROACH_ACCELERATION, M7_DOWN_VELOCITY, M7_DOWN_ACCELERATION,
+    EXTRA_M7_TRAVEL_WAIT_MS,
+    {{GRIPPER_OPEN_ANGLE_DEG, GRIPPER_OPEN_TIME_MS, GRIPPER_OPEN_POWER_MW},
+     {GRIPPER_CLOSE_ANGLE_DEG, GRIPPER_CLOSE_TIME_MS, GRIPPER_CLOSE_POWER_MW},
+     GRIPPER_OPEN_SETTLE_MS, BEFORE_GRIPPER_CLOSE_MS, AFTER_GRIPPER_CLOSE_MS},
+    M5_TARGET_OFFSETS_TENTH_DEG, M6_TARGET_OFFSETS_TENTH_MM};
 } // namespace GroundPick
 
 // 放到粗加工区地面
@@ -237,7 +286,7 @@ constexpr uint32_t M7_SETTLE_MS = 500;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 1480.0f;
+constexpr float M7_POSITION_TENTH_MM = 1440.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 5000;
 constexpr uint16_t M7_DOWN_ACCELERATION = 120;
 constexpr uint32_t EXTRA_M7_TRAVEL_WAIT_MS = 500; // 不乘时间系数
@@ -270,7 +319,7 @@ constexpr uint32_t M7_SETTLE_MS = 500;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 1480.0f;
+constexpr float M7_POSITION_TENTH_MM = 1440.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 5000;
 constexpr uint16_t M7_DOWN_ACCELERATION = 120;
 constexpr uint32_t EXTRA_M7_TRAVEL_WAIT_MS = 500; // 不乘时间系数
@@ -303,7 +352,7 @@ constexpr uint32_t M7_SETTLE_MS = 500;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 790.0f;
+constexpr float M7_POSITION_TENTH_MM = 800.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 5000;
 constexpr uint16_t M7_DOWN_ACCELERATION = 120;
 constexpr uint32_t EXTRA_M7_TRAVEL_WAIT_MS = 500; // 不乘时间系数
@@ -336,7 +385,7 @@ constexpr uint32_t M7_SETTLE_MS = 500;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 370.0f;
+constexpr float M7_POSITION_TENTH_MM = 380.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 20000;
 constexpr uint16_t M7_DOWN_ACCELERATION = 255;
 constexpr uint16_t ID5_SPEED = 400;
@@ -366,7 +415,7 @@ constexpr uint32_t M7_SETTLE_MS = 500;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 345.0f;
+constexpr float M7_POSITION_TENTH_MM = 508.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 20000;
 constexpr uint16_t M7_DOWN_ACCELERATION = 100;
 constexpr uint16_t ID5_SPEED = 400;
@@ -375,7 +424,7 @@ constexpr uint16_t GRIPPER_RELEASE_TIME_MS = 300; // 乘时间系数
 constexpr uint16_t GRIPPER_RELEASE_POWER_MW = 400;
 constexpr uint32_t BEFORE_RELEASE_MS = 40; // 不乘时间系数
 constexpr uint32_t AFTER_RELEASE_MS = 200;
-constexpr int GRIPPER_CLOSE_ANGLE_DEG = -10;
+constexpr int GRIPPER_CLOSE_ANGLE_DEG = -14;
 constexpr uint16_t GRIPPER_CLOSE_TIME_MS = 150;
 constexpr uint16_t GRIPPER_CLOSE_POWER_MW = 500;
 constexpr uint32_t AFTER_GRIPPER_CLOSE_MS = 90;
@@ -417,7 +466,7 @@ constexpr float CENTER_TOLERANCE_PX = 2.0f;
 constexpr uint8_t STABLE_FRAME_COUNT = 2;
 constexpr uint32_t ALIGN_TIMEOUT_MS = 30000;
 constexpr uint32_t VISION_SETTLE_MS = 120;
-constexpr int GRIPPER_OPEN_ANGLE_DEG = -90;
+constexpr int GRIPPER_OPEN_ANGLE_DEG = -105;
 constexpr uint16_t GRIPPER_OPEN_TIME_MS = 300;
 constexpr uint16_t GRIPPER_OPEN_POWER_MW = 400;
 constexpr uint32_t GRIPPER_OPEN_SETTLE_MS = 200;
@@ -438,7 +487,7 @@ constexpr uint32_t M7_SETTLE_MS = 500;
 constexpr Motion MOTION = {TIME_COEFFICIENT, M5_MAX_SPEED_PPS, M5_ACCELERATION_PPS2,
     M6_VELOCITY, M6_ACCELERATION, M6_SETTLE_MS,
     M7_LIFT_VELOCITY, M7_LIFT_ACCELERATION, M7_SETTLE_MS};
-constexpr float M7_POSITION_TENTH_MM = 1100.0f;
+constexpr float M7_POSITION_TENTH_MM = 1180.0f;
 constexpr uint16_t M7_DOWN_VELOCITY = 65535;
 constexpr uint16_t M7_DOWN_ACCELERATION = 225;
 constexpr float GROUND_REFERENCE_POSITION_TENTH_MM = 1300.0f; // 圆心像素换算使用的原地面参考，不跟随数字识别深度

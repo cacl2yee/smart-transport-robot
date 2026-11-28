@@ -4,7 +4,7 @@
 
 ## 标定入口
 
-两组M5/M6偏移和识别参数集中在 `include/RawMaterialPositionConfig.h`，`ENABLED` 是邻位抓取总开关。底盘动态补偿参数单独放在 `include/RawMaterialChassisAssistConfig.h`。关闭邻位总开关时仍按原单点抓取流程运行，颜色记忆继续工作。
+两组M5/M6偏移和识别参数集中在 `include/RawMaterialPositionConfig.h`，`ENABLED` 是邻位抓取总开关。当前默认使用固定工位。每批建立首个参考坐标，随后在该坐标等待目标色转入识别范围，颜色记忆继续工作。邻位底盘动态补偿参数位于 `include/RawMaterialChassisAssistConfig.h`。
 
 | 参数组 | M5加值 | M6加值 | 相对基准 |
 |---|---|---|---|

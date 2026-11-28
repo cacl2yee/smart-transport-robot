@@ -10,6 +10,7 @@ constexpr uint8_t ENCODED_LENGTH = 15;
 constexpr uint8_t ITEMS_PER_BATCH = 3;
 constexpr uint8_t FIRST_BATCH_INDEX = 0;
 constexpr uint8_t SECOND_BATCH_INDEX = 1;
+constexpr uint8_t BLACK_STORAGE_SLOT = 2;
 
 struct TaskCode
 {
@@ -18,11 +19,11 @@ struct TaskCode
 };
 
 // 解析格式 CCC+PPP+CCC+PPP。
-// 为保持原行为，颜色接受'1'到'6'，位置只接受'1'到'3'。
+// 颜色接受 '1'～'4'、'6' 和 'X'，每批最多一个 'X'；位置接受 '1'～'3'。
 bool parseTaskCode(const char *encoded, TaskCode &task);
 
-// 返回第二批某颜色在第一批中的暂存位置；找不到时保留第二批粗加工位置。
-uint8_t temporaryStackPosition(const TaskCode &task, uint8_t secondBatchIndex);
+// 返回第二批某颜色在第一批中的最终放置位置；找不到时使用第二批二维码位置。
+uint8_t stackPosition(const TaskCode &task, uint8_t secondBatchIndex);
 
 struct AreaPlan
 {
@@ -36,10 +37,11 @@ TaskCode fromLegacyArrays(const int colors[ITEM_COUNT],
 
 // 原料区计划严格按照二维码颜色组排列：
 // batchIndex=0读取第1组三位颜色，batchIndex=1读取第3组三位颜色。
-// 三件物料按夹取先后依次存入车载1/2/3号槽；二维码第2/4组只作为目标位置。
+// 盘位按物料颜色分配，二维码第2/4组给出对应的地面目标位置。
+void assignStorageSlots(const uint8_t colors[ITEMS_PER_BATCH], uint8_t slots[ITEMS_PER_BATCH]);
 AreaPlan makeRawPlan(const TaskCode &task, uint8_t batchIndex);
-AreaPlan makeCoarsePlan(const TaskCode &task, uint8_t batchIndex);
-AreaPlan makeTemporaryPlan(const TaskCode &task, uint8_t batchIndex);
+AreaPlan makePickBackPlan(const TaskCode &task, uint8_t batchIndex);
+AreaPlan makeStackingPlan(const TaskCode &task, uint8_t batchIndex);
 } // namespace TaskPlanner
 
 #endif

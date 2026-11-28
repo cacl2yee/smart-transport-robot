@@ -9,7 +9,7 @@ constexpr uint8_t SERVO_TX_PIN = PC6;
 constexpr uint32_t SERVO_BAUDRATE = 115200;
 
 // ID4 夹爪舵机保持在闭合测试角度，单位 degree。
-constexpr float GRIPPER_HOLD_ANGLE_DEG = -10.0f;
+constexpr float GRIPPER_HOLD_ANGLE_DEG = -14.0f;
 constexpr uint16_t GRIPPER_MOVE_TIME_MS = 300;
 constexpr uint16_t GRIPPER_POWER_MW = 400;
 constexpr uint32_t COMMAND_REFRESH_MS = 1000;

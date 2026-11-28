@@ -16,6 +16,7 @@
 #include "TaskPlanner.h"
 #include "ShowcaseRuntime.h"
 #ifdef ROBOT_GRID_CHASSIS
+#include "MaterialColor.h"
 #include "GridChassisTest/Config.h"
 #include "GridChassisTest/PositionConfig.h"
 #include "GridChassisTest/ScreenInput.h"
@@ -580,12 +581,6 @@ bool isWorkAreaPoint(RoutePointId point)
            point == POINT_TEMPORARY;
 }
 
-bool isClockwiseOnlyCorner(RoutePointId point)
-{
-    return point == POINT_COARSE_TEMP_CORNER ||
-           point == POINT_TEMP_RAW_CORNER;
-}
-
 int8_t workAreaIndex(RoutePointId point)
 {
     switch (point)
@@ -613,40 +608,51 @@ void resetArmToWorkZero(RoutePointId areaPoint)
     armBaseStowed = false;
 }
 
-void prepareM7ForNextWorkArea(RoutePointId leavingPoint)
+void prepareM7ForNextWorkArea()
 {
     if (!ENABLE_VISION_PICKUP || !armHardwareReady)
     {
         return;
     }
 
-    if (leavingPoint == POINT_TEMPORARY)
+    size_t next = routeIndex + 1;
+    while (next < ROUTE_COUNT && !isWorkAreaPoint(ROUTE[next].point))
     {
-        // 只有第一批暂存后经拐点去第二批原料；第二批暂存后是最终返程。
-        if (routeIndex + 1 < ROUTE_COUNT &&
-#ifdef ROBOT_GRID_CHASSIS
-            ROUTE[routeIndex + 1].point == POINT_RAW)
-#else
-            ROUTE[routeIndex + 1].point == POINT_TEMP_RAW_CORNER)
-#endif
-        {
-            arm.beginRawAreaTravel();
-        }
-        return;
+        ++next;
     }
-    if (leavingPoint != POINT_RAW && leavingPoint != POINT_COARSE)
+    if (next == ROUTE_COUNT) return;
+
+    const auto destination = ROUTE[next].point;
+    if (destination == POINT_RAW)
     {
+        arm.beginRawAreaTravel();
         return;
     }
 
-    // 原料 -> 粗加工，以及粗加工 -> 暂存（含途中拐点）都提前准备M7。
-    // 第二批暂存区只识别第一层2号环物料，使用独立识别深度。
-    const bool secondTemporaryArrival =
-        leavingPoint == POINT_COARSE && workAreaVisitCount[2] == 1;
+    // 暂存区识别地面数字；粗加工区第二批识别第一层2号环物料圆心。
+    const bool stackingArrival = destination == POINT_COARSE && workAreaVisitCount[1] == 1;
+    bool useBlackScan = false;
+#ifdef ROBOT_GRID_CHASSIS
+    if (!stackingArrival)
+    {
+        const auto area = workAreaIndex(destination);
+        const uint8_t batch = min<uint8_t>(workAreaVisitCount[area], 1);
+        const uint8_t offset = batch * TaskPlanner::ITEMS_PER_BATCH;
+        for (uint8_t i = 0; i < TaskPlanner::ITEMS_PER_BATCH; ++i)
+        {
+            if (qr_int_str[offset + i] == Black)
+            {
+                useBlackScan = true;
+                break;
+            }
+        }
+    }
+#endif
     arm.beginDigitAreaTravel(
-        secondTemporaryArrival,
-        secondTemporaryArrival
-            ? ArmConfig::TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM : -1.0f);
+        stackingArrival,
+        stackingArrival
+            ? ArmConfig::TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM : -1.0f,
+        useBlackScan);
 }
 
 void prepareM7AfterRawDepartureTurn()
@@ -654,7 +660,7 @@ void prepareM7AfterRawDepartureTurn()
     if (!rawDepartureM7Pending) return;
     rawDepartureM7Pending = false;
     Serial.println("RAW DEPARTURE: heading confirmed, prepare M7");
-    prepareM7ForNextWorkArea(POINT_RAW);
+    prepareM7ForNextWorkArea();
 }
 
 void beginWorkAreaTaskAfterArrival(RoutePointId point);
@@ -705,17 +711,8 @@ void finishRoutePointArrival()
 #ifdef ROBOT_GRID_CHASSIS
             beginWorkAreaTaskAfterArrival(ROUTE[routeIndex].point);
 #else
-            if (ROUTE[routeIndex].point == POINT_TEMPORARY)
-            {
-                // 暂存区到达后保留实际车身方向，不读取陀螺仪校准作业角。
-                beginWorkAreaTaskAfterArrival(POINT_TEMPORARY);
-            }
-            else
-            {
-                // 原料区和粗加工区到达后仍校准到各自作业方向。
-                beginHeadingCorrection(ROUTE[routeIndex].heading,
-                                       WORK_AREA_ARRIVAL);
-            }
+            // 各段行驶航向可能不同，到站后统一对准当前区域作业朝向。
+            beginHeadingCorrection(ROUTE[routeIndex].heading, WORK_AREA_ARRIVAL);
 #endif
         }
         else
@@ -888,14 +885,20 @@ bool isFirstRawArrival()
 }
 
 #ifndef ROBOT_GRID_CHASSIS
-const CAR_GOAL_POINT &routeTargetAt(size_t targetRouteIndex)
+CAR_GOAL_POINT routeTargetAt(size_t targetRouteIndex)
 {
     const RoutePointId point = ROUTE[targetRouteIndex].point;
     const bool useSecondRoundMap =
         targetRouteIndex >= SECOND_ROUND_MAP_BEGIN_ROUTE_INDEX &&
         targetRouteIndex <= SECOND_ROUND_MAP_END_ROUTE_INDEX;
-    return useSecondRoundMap ? MoveSquenceRound2[point]
-                             : MoveSquence[point];
+    const auto *map = useSecondRoundMap ? MoveSquenceRound2 : MoveSquence;
+    if (point == POINT_COARSE_LANE_CORNER)
+    {
+        auto target = map[POINT_COARSE];
+        target.x = MAP_CENTER;
+        return target;
+    }
+    return map[point];
 }
 #endif
 
@@ -966,12 +969,9 @@ void beginStraightDepartureToNextPoint()
     const float forwardTurn = fabsf(shortestAngle(forwardHeading - CurrentRad));
     const float backwardTurn = fabsf(shortestAngle(backwardHeading - CurrentRad));
 
-    // 路点8、9离开时固定选择倒车航向：在当前折线路径上，两次主转向均为
-    // 俯视顺时针约90度（负角度），同时下一段长直线仍只前进/后退、不横移。
-    const bool clockwiseOnlyCorner =
-        isClockwiseOnlyCorner(ROUTE[routeIndex].point);
-    const bool useBackward =
-        clockwiseOnlyCorner || backwardTurn < forwardTurn;
+    // 粗加工区进场时在中央通道先转到作业朝向，到站无需大角度转向。
+    const bool enteringCoarse = ROUTE[routeIndex + 1].point == POINT_COARSE;
+    const bool useBackward = enteringCoarse ? deltaX < 0 : backwardTurn < forwardTurn;
     straightTravelDirection = useBackward ? -1.0f : 1.0f;
     const float travelHeading = useBackward ? backwardHeading : forwardHeading;
 
@@ -982,10 +982,6 @@ void beginStraightDepartureToNextPoint()
     Serial.print('/');
     Serial.print(useBackward ? "BACKWARD/" : "FORWARD/");
     Serial.println(travelHeading * 180.0f / PI, 2);
-    if (clockwiseOnlyCorner)
-    {
-        Serial.println("CORNER TURN POLICY: clockwise-only 90-degree turn");
-    }
     beginHeadingCorrection(travelHeading, STRAIGHT_TRAVEL_DEPARTURE);
 #endif
 }
@@ -1039,7 +1035,7 @@ void finishHeadingCorrection()
         return;
     }
 
-    // 原料区和粗加工区航向严格校准完成后，再执行该区域任务。
+    // 作业航向校准完成后，再执行当前区域任务。
     if (isWorkAreaPoint(ROUTE[routeIndex].point))
     {
         beginWorkAreaTaskAfterArrival(ROUTE[routeIndex].point);
@@ -1073,7 +1069,13 @@ bool grabCurrentRawBatch()
         }
         Serial.print(plan.colors[item]);
     }
-    Serial.println(" -> storage slots 1/2/3");
+    Serial.print(" -> storage slots ");
+    for (uint8_t item = 0; item < TaskPlanner::ITEMS_PER_BATCH; ++item)
+    {
+        if (item > 0) Serial.print('/');
+        Serial.print(plan.sourceSlots[item]);
+    }
+    Serial.println();
     Serial_TJCHMI.print("t1.txt=\"RAW PICK\"\xff\xff\xff");
     const bool passed = arm.pickRawBatch(plan.colors, plan.sourceSlots,
                                          batch == TaskPlanner::SECOND_BATCH_INDEX);
@@ -1582,49 +1584,29 @@ void RobotApp_Loop()
         break;
 
     case COARSE_PROCESS:
-    {
-        const uint8_t batch = min<uint8_t>(workAreaVisitCount[1] - 1, 1);
-        const TaskPlanner::TaskCode task =
-            TaskPlanner::fromLegacyArrays(qr_int_str, qr_position);
-        const TaskPlanner::AreaPlan plan = TaskPlanner::makeCoarsePlan(task, batch);
-        const auto &digit1Compensation = selectedStartZone == 2
-            ? Digit1PredictionConfig::Zone2::Coarse::VALUE
-            : Digit1PredictionConfig::Zone1::Coarse::VALUE;
-        Serial_TJCHMI.print("t1.txt=\"COARSE\"\xff\xff\xff");
-        if (arm.processDigitArea(plan.sourceSlots, plan.targetDigits, true, digit1Compensation))
-        {
-            stateTime = millis();
-            moveState = POINT_WAIT;
-        }
-        else
-        {
-            Serial_TJCHMI.print("t1.txt=\"ARMERR\"\xff\xff\xff");
-            moveState = ARM_ERROR;
-        }
-        break;
-    }
-
     case TEMPORARY_PROCESS:
     {
-        const uint8_t batch = min<uint8_t>(workAreaVisitCount[2] - 1, 1);
+        const bool finalPlacement = moveState == COARSE_PROCESS;
+        const auto area = workAreaIndex(ROUTE[routeIndex].point);
+        const uint8_t batch = min<uint8_t>(workAreaVisitCount[area] - 1, 1);
         const TaskPlanner::TaskCode task =
             TaskPlanner::fromLegacyArrays(qr_int_str, qr_position);
-        const TaskPlanner::AreaPlan plan =
-            TaskPlanner::makeTemporaryPlan(task, batch);
+        const TaskPlanner::AreaPlan plan = finalPlacement
+            ? TaskPlanner::makeStackingPlan(task, batch)
+            : TaskPlanner::makePickBackPlan(task, batch);
         const auto &digit1Compensation = selectedStartZone == 2
-            ? Digit1PredictionConfig::Zone2::Temporary::VALUE
-            : Digit1PredictionConfig::Zone1::Temporary::VALUE;
-        Serial_TJCHMI.print("t1.txt=\"TEMP PUT\"\xff\xff\xff");
-        if (arm.processDigitArea(plan.sourceSlots,
-                                 plan.targetDigits,
-                                 false,
-                                 digit1Compensation,
-                                 batch == 1,
-                                 batch == 1
-                                     ? ArmConfig::TEMPORARY_SECOND_PLACE_POSITION_TENTH_MM : -1.0f,
-                                 batch == 1 ? plan.colors : nullptr,
-                                 batch == 1
-                                     ? ArmConfig::TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM : -1.0f))
+            ? (finalPlacement ? Digit1PredictionConfig::Zone2::Coarse::VALUE
+                              : Digit1PredictionConfig::Zone2::Temporary::VALUE)
+            : (finalPlacement ? Digit1PredictionConfig::Zone1::Coarse::VALUE
+                              : Digit1PredictionConfig::Zone1::Temporary::VALUE);
+        const float sideM6Extension = finalPlacement
+            ? ArmActionConfig::DigitScan::COARSE_SIDE_M6_EXTENSION_TENTH_MM
+            : ArmActionConfig::DigitScan::TEMPORARY_SIDE_M6_EXTENSION_TENTH_MM;
+        Serial_TJCHMI.print(finalPlacement ? "t1.txt=\"COARSE PUT\"\xff\xff\xff"
+                                           : "t1.txt=\"TEMP PROCESS\"\xff\xff\xff");
+        if (arm.processDigitArea(plan.sourceSlots, plan.targetDigits, !finalPlacement,
+                                 digit1Compensation, sideM6Extension,
+                                 finalPlacement && batch == 1, -1.0f, -1.0f, plan.colors))
         {
             stateTime = millis();
             moveState = POINT_WAIT;
@@ -1648,16 +1630,7 @@ void RobotApp_Loop()
 #ifdef ROBOT_GRID_CHASSIS
             beginWorkAreaTaskAfterArrival(ROUTE[routeIndex].point);
 #else
-            if (ROUTE[routeIndex].point == POINT_TEMPORARY)
-            {
-                // 即使等待过异步机械臂复位，暂存区到达后仍跳过航向校准。
-                beginWorkAreaTaskAfterArrival(POINT_TEMPORARY);
-            }
-            else
-            {
-                beginHeadingCorrection(ROUTE[routeIndex].heading,
-                                       WORK_AREA_ARRIVAL);
-            }
+            beginHeadingCorrection(ROUTE[routeIndex].heading, WORK_AREA_ARRIVAL);
 #endif
         }
         break;
@@ -1720,7 +1693,7 @@ void RobotApp_Loop()
                     if (leavingPoint == POINT_RAW)
                         rawDepartureM7Pending = ENABLE_VISION_PICKUP && armHardwareReady;
                     else
-                        prepareM7ForNextWorkArea(leavingPoint);
+                        prepareM7ForNextWorkArea();
                 }
 
 #ifdef ROBOT_GRID_CHASSIS

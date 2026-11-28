@@ -12,6 +12,7 @@
 #ifndef MaixCam_h
 #define MaixCam_h
 #include <Arduino.h>
+#include "MaterialColor.h"
 // 定义接收参数
 #define PACKET_SIZE 5   // 数据包大小
 #define TIMEOUT_MS 10   // 帧接收超时时间（毫秒）
@@ -20,17 +21,6 @@
 #define Maix_RX PE7
 #define Maix_TX PE8
 #define Maix_BAUDRATE 115200 // MaixCam波特率
-
-// 2027任务码颜色编号
-enum MaterialColor : uint8_t
-{
-    Red = 1,
-    Yellow = 2,
-    Blue = 3,
-    Green = 4,
-    Black = 5,
-    LightBlue = 6
-};
 
 // 圆环标定仍使用视觉程序原有的2、3号目标协议。
 constexpr uint8_t CALIBRATION_MARKER_A = 2;
@@ -69,7 +59,7 @@ public:
     void Maix_Init();
 
     // 指定跟随颜色函数
-    void Maix_Follow(int RGB);
+    void Maix_Follow(int color);
 
     //检测圆环
     void Maix_Detect(int RGB);

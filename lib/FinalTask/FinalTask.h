@@ -12,16 +12,17 @@ bool FinalTask_ResetStorageTray();
 
 // 离区复位和ID5出口复位发出后调用；Service在复位和M5预定位完成后
 // 异步降低M7，与底盘行驶并行。ID5途中保持出口复位角，到站才转出。
-// 第二批暂存区固定按2号环预转M5，使用独立识别位置。
-// scanPosition单位为0.1mm下降深度，负值使用普通识别位置；不阻塞等待运动完成。
-void FinalTask_BeginDigitAreaTravel(bool reuseTemporaryCoordinates = false,
-                                   float scanPosition = -1.0f);
+// 第二批最终放料区固定按2号环预转M5，使用独立识别位置。
+// scanPosition单位为0.1mm下降深度，负值使用本次识别配置的位置；不阻塞等待运动完成。
+void FinalTask_BeginDigitAreaTravel(bool reuseStackingCoordinates = false,
+                                   float scanPosition = -1.0f,
+                                   bool useBlackScan = false);
 
 // 到达粗加工区/暂存区时承接途中识别姿态，并在保持M7高度时转出ID5。
 // 没有途中准备时保留原初始化；识别前仅等待ID5剩余停稳时间。
 bool FinalTask_PrepareDigitAreaOnArrival();
 
-// 首次扫码完成后去原料区、第一批暂存后返回原料区时排队。
+// 首次扫码完成后去原料区、第一批最终放料后返回原料区时排队。
 // Service等待M5/M6/M7复位后绑定原料区控制对象，M7保持最高位、ID5保持出口复位角。
 void FinalTask_BeginRawAreaTravel();
 bool FinalTask_RawPickupTravelReady();
@@ -62,24 +63,21 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
                             const uint8_t storageSlots[3],
                             bool secondRoundArrival = false);
 
-// 清除粗加工坐标参考，使下一次粗加工/展示重新识别数字2、3。
-// 只清除软件有效标志，不清零电机坐标，也不改变暂存区参考。
-void FinalTask_ClearCoarseCoordinates();
+// 清除放后取回作业的坐标参考，使下一次展示重新识别数字2、3。
+void FinalTask_ClearPickBackCoordinates();
 
-// sourceSlots指定取料储料盘，targetDigits指定对应的目标数字位置。
-// pickBack=true时再夹回原储料盘；reuseTemporaryCoordinates=true时只识别
-// 2号环物料圆心，用新旧2号环的平面偏移耦合第一次暂存的三个坐标。
-// placePosition与scanPosition分别指定
-// 放置和颜色识别时的M7下降深度，单位0.1mm，互不推导；负值使用对应动作默认值。
-// 第二次暂存区仅校准2号环圆心，不过滤颜色；三件物料沿用原任务放置顺序。
-// targetColors保留用于接口兼容，不影响圆心校准。
+// colors、sourceSlots、targetDigits逐项对应，均按二维码处理顺序排列。
+// pickBack=true时夹回原储料盘。叠放时基于2号环物料圆心校准第一层的三个坐标。
+// sideM6Extension为侧边数字搜索伸长量，placePosition和scanPosition为各自的M7下降深度。
+// 三者均为0.1mm，负值使用默认参数。
 bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
                                 const uint8_t targetDigits[3],
                                 bool pickBack,
                                 const Digit1PredictionConfig::Compensation &digit1Compensation,
-                                bool reuseTemporaryCoordinates = false,
+                                float sideM6Extension = -1.0f,
+                                bool reuseStackingCoordinates = false,
                                 float placePosition = -1.0f,
-                                const uint8_t targetColors[3] = nullptr,
-                                float scanPosition = -1.0f);
+                                float scanPosition = -1.0f,
+                                const uint8_t colors[3] = nullptr);
 
 #endif

@@ -34,15 +34,15 @@ public:
     { return RawMaterialPositioning::validSite(site) ? colors_[static_cast<uint8_t>(site)] : 0; }
     constexpr Site siteForColor(uint8_t color) const
     {
-        if (!validColor(color)) return Site::Unknown;
+        if (!isMaterialColor(color)) return Site::Unknown;
         for (uint8_t i = 0; i < 3; ++i) if (colors_[i] == color) return static_cast<Site>(i);
         return Site::Unknown;
     }
     constexpr bool seed(const RawMaterialMemory::Snapshot &source, uint8_t expected)
     {
         if (active_) return expected == expected_;
-        if (!source.referenceValid || !validColor(expected) || !validColor(source.previous.color) ||
-            !validColor(source.current.color) || !validColor(source.next.color) ||
+        if (!source.referenceValid || !isMaterialColor(expected) || !isMaterialColor(source.previous.color) ||
+            !isMaterialColor(source.current.color) || !isMaterialColor(source.next.color) ||
             source.previous.color == source.current.color || source.previous.color == source.next.color ||
             source.current.color == source.next.color) return false;
         if (source.previous.color != expected && source.current.color != expected && source.next.color != expected)
@@ -87,8 +87,6 @@ public:
         return {Action::Move, destination_};
     }
 private:
-    static constexpr bool validColor(uint8_t color)
-    { return color > 0 && color <= RawMaterialMemoryConfig::MAX_COLOR; }
     constexpr void resetCandidate() { candidateActive_ = false; frames_ = 0; }
     constexpr void align(Site site, uint8_t color)
     {

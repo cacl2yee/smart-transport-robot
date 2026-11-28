@@ -68,7 +68,13 @@ bool return_qr_int()
 
 int taskStorageSlot(int taskIndex)
 {
-    return constrain(taskIndex % 3 + 1, 1, 3);
+    if (taskIndex < 0 || taskIndex >= TASK_ITEM_COUNT)
+    {
+        return constrain(taskIndex % TaskPlanner::ITEMS_PER_BATCH + 1, 1, 3);
+    }
+    const auto task = TaskPlanner::fromLegacyArrays(qr_int_str, qr_position);
+    const auto plan = TaskPlanner::makeRawPlan(task, taskIndex / TaskPlanner::ITEMS_PER_BATCH);
+    return plan.sourceSlots[taskIndex % TaskPlanner::ITEMS_PER_BATCH];
 }
 
 int taskCoarsePosition(int taskIndex)

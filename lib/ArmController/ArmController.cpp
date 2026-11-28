@@ -15,9 +15,9 @@ bool ArmController::rawPickupTravelReady() const { return FinalTask_RawPickupTra
 void ArmController::beginRawArrivalColorMemory(const uint8_t colors[3]) { FinalTask_BeginRawArrivalColorMemory(colors); }
 void ArmController::serviceRawArrivalColorMemory() { FinalTask_ServiceRawArrivalColorMemory(); }
 void ArmController::beginDigitAreaTravel(bool reuseCoordinates,
-                                         float scanPosition)
+                                         float scanPosition, bool useBlackScan)
 {
-    FinalTask_BeginDigitAreaTravel(reuseCoordinates, scanPosition);
+    FinalTask_BeginDigitAreaTravel(reuseCoordinates, scanPosition, useBlackScan);
 }
 bool ArmController::prepareDigitAreaOnArrival() { return FinalTask_PrepareDigitAreaOnArrival(); }
 
@@ -28,18 +28,18 @@ bool ArmController::pickRawBatch(const uint8_t colors[3],
     return FinalTask_PickRawBatch(colors, slots, secondRoundArrival);
 }
 
-void ArmController::clearCoarseCoordinates() { FinalTask_ClearCoarseCoordinates(); }
+void ArmController::clearPickBackCoordinates() { FinalTask_ClearPickBackCoordinates(); }
 
 bool ArmController::processDigitArea(const uint8_t sourceSlots[3],
                                      const uint8_t targetDigits[3],
                                      bool pickBack,
                                      const Digit1PredictionConfig::Compensation &digit1Compensation,
+                                     float sideM6Extension,
                                      bool reuseCoordinates,
                                      float placePosition,
-                                     const uint8_t targetColors[3],
-                                     float scanPosition)
+                                     float scanPosition,
+                                     const uint8_t colors[3])
 {
     return FinalTask_ProcessDigitArea(sourceSlots, targetDigits, pickBack, digit1Compensation,
-                                      reuseCoordinates, placePosition,
-                                      targetColors, scanPosition);
+                                      sideM6Extension, reuseCoordinates, placePosition, scanPosition, colors);
 }

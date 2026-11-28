@@ -8,7 +8,6 @@ namespace RawMaterialMemoryConfig
 {
 constexpr bool ENABLED = true;
 constexpr uint8_t POSITION_COUNT = 3;
-constexpr uint8_t MAX_COLOR = 6;
 constexpr float CLOCKWISE_STEP_DEG = 120.0f;
 constexpr float OBSERVE_CENTER_RADIUS_PX = 28.0f;
 constexpr uint16_t COLOR_CONFIRM_FRAMES = 3;

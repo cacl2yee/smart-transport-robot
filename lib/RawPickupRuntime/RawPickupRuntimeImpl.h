@@ -7,6 +7,10 @@
 #include <FashionStar_SmartGripper.h>
 #include <FashionStar_UartServo.h>
 #include "ArmConfig.h"
+#include "BlackMaterialConfig.h"
+#include "MaterialColor.h"
+#include "RawPickupTestConfig.h"
+#include "TaskPlanner.h"
 #include "TTL_STEPPER.h"
 #include "RawMaterialMemory.h"
 #include "RawMaterialPositioning.h"
@@ -20,6 +24,18 @@
 
 namespace Config
 {
+#ifdef RAW_PICKUP_BLACK_TEST
+namespace PickupGripper = BlackPickupTestConfig;
+constexpr bool BLACK_PICK_TEST = true;
+#else
+namespace PickupGripper = ArmActionConfig::RawPick;
+constexpr bool BLACK_PICK_TEST = false;
+#endif
+namespace StoragePlace = ArmActionConfig::RawToStorage;
+namespace BlackTray = BlackMaterialConfig::Tray;
+static_assert(BlackTray::STORAGE_SLOT == TaskPlanner::BLACK_STORAGE_SLOT,
+              "Black material must use its calibrated storage slot");
+
 // -------------------- 常用抓取调试参数 --------------------
 constexpr float HORIZONTAL_INITIAL_POSITION = ArmActionConfig::RawPick::M6_INITIAL_POSITION_TENTH_MM; // [实机必调] ID6初始伸出量，80表示8 mm
 constexpr float HIGH_POSITION_Y_OFFSET_MM = ArmActionConfig::RawPick::HIGH_POSITION_Y_OFFSET_MM;   // [实机必调] 高位相机Y方向机械补偿，单位mm
@@ -28,41 +44,44 @@ constexpr int8_t BASE_DIRECTION_SIGN = ArmActionConfig::RawPick::BASE_DIRECTION_
 constexpr int8_t HORIZONTAL_DIRECTION_SIGN = ArmActionConfig::RawPick::HORIZONTAL_DIRECTION_SIGN;     // [实机必调] Y误差越调越大时改为1
 
 constexpr int GRIPPER_OPEN_ANGLE = -30;
-constexpr int GRIPPER_CLOSE_ANGLE = ArmActionConfig::RawPick::GRIPPER_CLOSE_ANGLE_DEG;
+constexpr int GRIPPER_CLOSE_ANGLE = PickupGripper::GRIPPER_CLOSE_ANGLE_DEG;
 constexpr int GRIPPER_OPEN_MAX_ANGLE = -80;
-constexpr int STORAGE_RELEASE_ANGLE =
-    ArmActionConfig::RawToStorage::GRIPPER_RELEASE_ANGLE_DEG;
-constexpr uint16_t GRIPPER_MAX_POWER_MW = ArmActionConfig::RawPick::GRIPPER_CLOSE_POWER_MW;
-constexpr uint16_t GRIPPER_CLOSE_TIME_MS = ArmActionConfig::RawPick::GRIPPER_CLOSE_TIME_MS; // [实机必调] ID4手爪闭合命令时间
-// -------------------- 原料区从地面夹取：夹爪独立等待参数 --------------------
-// [实机必调] 单位：ms。三项只影响原料区地面夹取，不影响储料盘取放。
-constexpr uint32_t GROUND_PICK_GRIPPER_OPEN_SETTLE_MS = ArmActionConfig::RawPick::GRIPPER_OPEN_SETTLE_MS; // 张爪后、机械臂继续动作前
-constexpr uint32_t GROUND_PICK_BEFORE_GRIPPER_CLOSE_MS = ArmActionConfig::RawPick::BEFORE_GRIPPER_CLOSE_MS; // 到达夹取姿态后、闭爪前
-constexpr uint32_t GROUND_PICK_AFTER_GRIPPER_CLOSE_MS = ArmActionConfig::RawPick::AFTER_GRIPPER_CLOSE_MS; // 闭爪后、M7抬升前
-constexpr uint32_t ARM_BEFORE_GRIPPER_SETTLE_MS =
-    ArmActionConfig::RawToStorage::BEFORE_RELEASE_MS;
-constexpr uint32_t POST_PICK_HIGH_HOLD_MS = ArmActionConfig::RawToStorage::POST_PICK_HIGH_HOLD_MS; // [实机必调] 抓取并升到高位后的短暂稳定时间
+constexpr uint16_t GRIPPER_MAX_POWER_MW = PickupGripper::GRIPPER_CLOSE_POWER_MW;
 constexpr uint8_t STORAGE_SLOT_COUNT = ArmConfig::STORAGE_SLOT_COUNT;
-static constexpr const float (&STORAGE_SERVO_ANGLES)[STORAGE_SLOT_COUNT] =
-    ArmActionConfig::RawToStorage::ID5_SLOT_ANGLES_DEG;
-constexpr uint8_t PICK_COLOR_SEQUENCE[STORAGE_SLOT_COUNT] = {2, 3, 4}; // 抓取顺序：黄、蓝、绿
+static_assert(TaskPlanner::BLACK_STORAGE_SLOT >= 1 && TaskPlanner::BLACK_STORAGE_SLOT <= STORAGE_SLOT_COUNT,
+              "Black pickup storage slot must exist");
 constexpr float STORAGE_INITIAL_ANGLE = -91.0f; // [实机必调] 上电、测试清理及离开功能区时的储料盘复位角度
-constexpr uint16_t STORAGE_SERVO_SPEED = ArmActionConfig::RawToStorage::ID5_SPEED;
+constexpr uint16_t STORAGE_SERVO_SPEED = BLACK_PICK_TEST ? BlackTray::ID5_SPEED : StoragePlace::ID5_SPEED;
 constexpr uint32_t STORAGE_SETTLE_MS = 200;
 
-// -------------------- 1/2/3号储料盘独立放料坐标 --------------------
-static constexpr const float (&STORAGE_PLACE_M5_ANGLES)[STORAGE_SLOT_COUNT] =
-    ArmActionConfig::RawToStorage::M5_SLOT_ANGLES_TENTH_DEG;
-static constexpr const float (&STORAGE_PLACE_M6_POSITIONS)[STORAGE_SLOT_COUNT] =
-    ArmActionConfig::RawToStorage::M6_SLOT_POSITIONS_TENTH_MM;
 constexpr float HORIZONTAL_RESET_POSITION = 0.0f; // 整个任务结束后的M6/ID6复位位置
-constexpr float VERTICAL_PLACE_POSITION =
-    ArmActionConfig::RawToStorage::M7_POSITION_TENTH_MM;
+
+constexpr ArmActionConfig::TrayDropProfile TRAY_DROP = {
+    &StoragePlace::MOTION, StoragePlace::M7_POSITION_TENTH_MM, StoragePlace::M7_DOWN_VELOCITY,
+    StoragePlace::M7_DOWN_ACCELERATION, StoragePlace::ID5_SPEED,
+    {StoragePlace::GRIPPER_RELEASE_ANGLE_DEG, StoragePlace::GRIPPER_RELEASE_TIME_MS,
+     StoragePlace::GRIPPER_RELEASE_POWER_MW},
+    StoragePlace::BEFORE_RELEASE_MS, StoragePlace::AFTER_RELEASE_MS};
+
+constexpr ArmActionConfig::PickupGrip RAW_GRIP = {
+    {ArmActionConfig::RawPick::GRIPPER_OPEN_ANGLE_DEG, ArmActionConfig::RawPick::GRIPPER_OPEN_TIME_MS,
+     ArmActionConfig::RawPick::GRIPPER_OPEN_POWER_MW},
+    {ArmActionConfig::RawPick::GRIPPER_CLOSE_ANGLE_DEG, ArmActionConfig::RawPick::GRIPPER_CLOSE_TIME_MS,
+     ArmActionConfig::RawPick::GRIPPER_CLOSE_POWER_MW},
+    ArmActionConfig::RawPick::GRIPPER_OPEN_SETTLE_MS, ArmActionConfig::RawPick::BEFORE_GRIPPER_CLOSE_MS,
+    ArmActionConfig::RawPick::AFTER_GRIPPER_CLOSE_MS};
+constexpr ArmActionConfig::PickupGrip BLACK_RAW_GRIP = {
+    {BlackPickupTestConfig::GRIPPER_OPEN_ANGLE_DEG, BlackPickupTestConfig::GRIPPER_OPEN_TIME_MS,
+     BlackPickupTestConfig::GRIPPER_OPEN_POWER_MW},
+    {BlackPickupTestConfig::GRIPPER_CLOSE_ANGLE_DEG, BlackPickupTestConfig::GRIPPER_CLOSE_TIME_MS,
+     BlackPickupTestConfig::GRIPPER_CLOSE_POWER_MW},
+    BlackPickupTestConfig::GRIPPER_OPEN_SETTLE_MS, BlackPickupTestConfig::BEFORE_GRIPPER_CLOSE_MS,
+    BlackPickupTestConfig::AFTER_GRIPPER_CLOSE_MS};
 
 // -------------------- 两阶段总时长控制 --------------------
 // 1.0=当前时长，0.8约缩短到80%，1.2约延长到120%。建议实机范围0.5~2.0。
 constexpr float PICKUP_TIME_COEFFICIENT = ArmActionConfig::RawPick::TIME_COEFFICIENT; // [实机必调] 识别、对准、下降和夹紧阶段
-constexpr float PLACE_RETURN_TIME_COEFFICIENT = ArmActionConfig::RawToStorage::TIME_COEFFICIENT; // [实机必调] 抬升、放料和返回阶段
+constexpr float PLACE_RETURN_TIME_COEFFICIENT = StoragePlace::TIME_COEFFICIENT; // [实机必调] 抬升、放料和返回阶段
 constexpr float MIN_TIME_COEFFICIENT = 0.25f;
 constexpr float MAX_TIME_COEFFICIENT = 10.0f;
 
@@ -71,10 +90,6 @@ constexpr float MAX_TIME_COEFFICIENT = 10.0f;
 // 速度越大运行越快；加速度越大启停越急。TTL加速度为uint8_t，最大值255。
 constexpr uint16_t M7_PICK_VELOCITY = ArmActionConfig::RawPick::M7_PICK_VELOCITY; // [实机必调] 从识别高度下降到原料抓取高度
 constexpr uint16_t M7_PICK_ACCELERATION = ArmActionConfig::RawPick::M7_PICK_ACCELERATION;
-constexpr uint16_t M7_STORAGE_PLACE_VELOCITY =
-    ArmActionConfig::RawToStorage::M7_DOWN_VELOCITY;
-constexpr uint16_t M7_STORAGE_PLACE_ACCELERATION =
-    ArmActionConfig::RawToStorage::M7_DOWN_ACCELERATION;
 constexpr uint16_t M7_LIFT_VELOCITY = ArmActionConfig::RawPick::M7_LIFT_VELOCITY; // [实机必调] 抓取/放料后抬升及M7复位
 constexpr uint16_t M7_LIFT_ACCELERATION = ArmActionConfig::RawPick::M7_LIFT_ACCELERATION;
 constexpr uint8_t VERTICAL_POSITIVE_DIRECTION = 0;
@@ -384,6 +399,7 @@ void confirmRawMaterialMemoryForGrip(uint8_t color)
 
 void markRawMaterialMemoryPicked(uint8_t color, uint8_t storageSlot)
 {
+    if (Config::BLACK_PICK_TEST) return;
     rememberRawPickupPose(); // 必须在颜色轮换及入盘改变机械臂姿态之前记录。
     if (rawMaterialMemory.markPicked(color, storageSlot)) publishRawMaterialMemory();
     rawMaterialTracker.reset();
@@ -706,26 +722,23 @@ void applyVisionCorrection(float moveXmm, float moveYmm)
     delay(phaseDelayMs(Config::VISION_SETTLE_MS));
 }
 
-void closeGripperAndWait()
+void closeGripperAndWait(const ArmActionConfig::PickupGrip &settings, bool black)
 {
-    delay(Config::GROUND_PICK_BEFORE_GRIPPER_CLOSE_MS);
+    delay(settings.beforeCloseMs);
     Serial.println("PICKUP: command ID4 gripper close");
-    gripper.setAngle(Config::GRIPPER_CLOSE_ANGLE,
-                     phaseServoTimeMs(Config::GRIPPER_CLOSE_TIME_MS),
-                     Config::GRIPPER_MAX_POWER_MW);
-    delay(phaseDelayMs(Config::GROUND_PICK_AFTER_GRIPPER_CLOSE_MS));
+    const uint16_t closeTimeMs = black ? settings.close.timeMs : phaseServoTimeMs(settings.close.timeMs);
+    gripper.setAngle(settings.close.angle, closeTimeMs, settings.close.powerMw);
+    delay(black ? settings.afterCloseMs : phaseDelayMs(settings.afterCloseMs));
     Serial.println("PICKUP: ID4 close delay complete, lift immediately");
 }
 
-void openGripperForStorageRelease()
+void openGripperForStorageRelease(const ArmActionConfig::TrayDropProfile &profile)
 {
-    delay(Config::ARM_BEFORE_GRIPPER_SETTLE_MS);
+    delay(profile.beforeReleaseMs);
     Serial.print("STORAGE RELEASE: open gripper to angle=");
-    Serial.println(Config::STORAGE_RELEASE_ANGLE);
-    gripper.setAngle(Config::STORAGE_RELEASE_ANGLE,
-                     phaseServoTimeMs(ArmActionConfig::RawToStorage::GRIPPER_RELEASE_TIME_MS),
-                     ArmActionConfig::RawToStorage::GRIPPER_RELEASE_POWER_MW);
-    delay(phaseDelayMs(ArmActionConfig::RawToStorage::AFTER_RELEASE_MS));
+    Serial.println(profile.release.angle);
+    gripper.setAngle(profile.release.angle, phaseServoTimeMs(profile.release.timeMs), profile.release.powerMw);
+    delay(phaseDelayMs(profile.afterReleaseMs));
 }
 
 bool initializePickupHardware()
@@ -830,27 +843,26 @@ bool preparePickupHardwareForFinalTask(bool initializeCamera = true)
     return true;
 }
 
-float storageSlotAngle(uint8_t slotNumber)
+struct StoragePlacementPose
 {
-    slotNumber = constrain(slotNumber, 1, Config::STORAGE_SLOT_COUNT);
-    return Config::STORAGE_SERVO_ANGLES[slotNumber - 1];
-}
+    float trayAngle;
+    float m5Angle;
+    float m6Position;
+};
 
-float storagePlaceM5Angle(uint8_t slotNumber)
+StoragePlacementPose storagePlacementPose(uint8_t slotNumber, bool black)
 {
-    slotNumber = constrain(slotNumber, 1, Config::STORAGE_SLOT_COUNT);
-    return Config::STORAGE_PLACE_M5_ANGLES[slotNumber - 1];
-}
-
-float storagePlaceM6Position(uint8_t slotNumber)
-{
-    slotNumber = constrain(slotNumber, 1, Config::STORAGE_SLOT_COUNT);
-    return Config::STORAGE_PLACE_M6_POSITIONS[slotNumber - 1];
+    namespace Place = Config::StoragePlace;
+    namespace BlackTray = BlackMaterialConfig::Tray;
+    if (black) return {BlackTray::ID5_ANGLE_DEG, BlackTray::M5_ANGLE_TENTH_DEG, BlackTray::M6_POSITION_TENTH_MM};
+    const uint8_t index = slotNumber - 1;
+    return {Place::ID5_SLOT_ANGLES_DEG[index], Place::M5_SLOT_ANGLES_TENTH_DEG[index],
+            Place::M6_SLOT_POSITIONS_TENTH_MM[index]};
 }
 
 // 储料盘或M5转动前的统一防干涉时序：
 // 1. M7先升到高位；2. M6完全收回；3. 调用方才允许转动ID5储料盘和M5底座。
-void prepareArmForStorageRotation()
+void prepareArmForStorageRotation(bool black)
 {
     if (fabsf(verticalCommandPosition - Config::VERTICAL_HIGH_POSITION) > 0.5f)
     {
@@ -861,44 +873,43 @@ void prepareArmForStorageRotation()
     if (fabsf(horizontalCommandPosition - Config::HORIZONTAL_RESET_POSITION) > 0.5f)
     {
         moveHorizontal(Config::HORIZONTAL_RESET_POSITION,
-            ArmActionConfig::RawToStorage::M6_RETRACT_VELOCITY,
-            ArmActionConfig::RawToStorage::M6_RETRACT_ACCELERATION,
-            ArmActionConfig::RawToStorage::M6_RETRACT_SETTLE_MS);
+            black ? BlackMaterialConfig::Tray::M6_RETRACT_VELOCITY : Config::StoragePlace::M6_RETRACT_VELOCITY,
+            black ? BlackMaterialConfig::Tray::M6_RETRACT_ACCELERATION : Config::StoragePlace::M6_RETRACT_ACCELERATION,
+            black ? BlackMaterialConfig::Tray::M6_RETRACT_SETTLE_MS : Config::StoragePlace::M6_RETRACT_SETTLE_MS);
     }
     Serial.println("STORAGE ROTATION SAFE: ID7 high, M6 retracted");
 }
 
-void placeMaterialOnStorageSlot(uint8_t slotNumber)
+void placeMaterialOnStorageSlot(uint8_t slotNumber, bool black)
 {
+    const auto &profile = black ? BlackMaterialConfig::TRAY_DROP : Config::TRAY_DROP;
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
-        ArmActionConfig::RawToStorage::MOTION);
+        *profile.motion);
     slotNumber = constrain(slotNumber, 1, Config::STORAGE_SLOT_COUNT);
+    const auto pose = storagePlacementPose(slotNumber, black);
     Serial.print("PLACE: StorageTest flow, slot ");
     Serial.println(slotNumber);
     Serial.print("PLACE COORDINATE M5(0.1deg)/M6(0.1mm)=");
-    Serial.print(storagePlaceM5Angle(slotNumber));
+    Serial.print(pose.m5Angle);
     Serial.print('/');
-    Serial.println(storagePlaceM6Position(slotNumber));
+    Serial.println(pose.m6Position);
 
     // 先在高位收回M6，再转动储料盘和M5，避免运动路径发生干涉。
     // 无论是否连续处理物料，每次转盘和转M5前都必须先在高位收回M6。
-    prepareArmForStorageRotation();
+    prepareArmForStorageRotation(black);
 
-    storageServo.setSpeed(Config::STORAGE_SERVO_SPEED);
-    storageServo.setRawAngle(storageSlotAngle(slotNumber));
+    storageServo.setSpeed(profile.traySpeed);
+    storageServo.setRawAngle(pose.trayAngle);
     storageServo.wait();
-    baseAxis.moveTo(storagePlaceM5Angle(slotNumber));
+    baseAxis.moveTo(pose.m5Angle);
     // StorageTest放料到达深度后直接松爪，不增加取料停稳等待。
-    if (fabsf(storagePlaceM6Position(slotNumber) -
-              horizontalCommandPosition) > 0.5f)
+    if (fabsf(pose.m6Position - horizontalCommandPosition) > 0.5f)
     {
-        moveHorizontal(storagePlaceM6Position(slotNumber));
+        moveHorizontal(pose.m6Position);
     }
-    moveVertical(Config::VERTICAL_PLACE_POSITION,
-                 Config::M7_STORAGE_PLACE_VELOCITY,
-                 Config::M7_STORAGE_PLACE_ACCELERATION);
+    moveVertical(profile.depth, profile.velocity, profile.acceleration);
     Serial.println("PLACE: release material");
-    openGripperForStorageRelease();
+    openGripperForStorageRelease(profile);
 
     // 连续批处理只抬升M7，M5/M6保持当前坐标；离开功能区前再完整复位。
     moveVertical(Config::VERTICAL_HIGH_POSITION,
@@ -928,29 +939,34 @@ const char *colorName(uint8_t color)
 {
     switch (color)
     {
-    case 2:
+    case Red:
+        return "Red";
+    case Yellow:
         return "Yellow";
-    case 3:
+    case Blue:
         return "Blue";
-    case 4:
+    case Green:
         return "Green";
+    case Black:
+        return "Black";
+    case LightBlue:
+        return "LightBlue";
     default:
         return "Unknown";
     }
 }
 
-void openRawPickGripper()
+void openRawPickGripper(const ArmActionConfig::GripperCommand &command)
 {
     gripper.status = FSGP_STATUS_OPEN;
-    gripper.setAngle(ArmActionConfig::RawPick::GRIPPER_OPEN_ANGLE_DEG,
-                     ArmActionConfig::RawPick::GRIPPER_OPEN_TIME_MS,
-                     ArmActionConfig::RawPick::GRIPPER_OPEN_POWER_MW);
+    gripper.setAngle(command.angle, command.timeMs, command.powerMw);
 }
 
 #include "RawMaterialPositionRuntimeImpl.h"
 
-constexpr float rawVerticalPickPosition(RawMaterialMemory::Site site)
+constexpr float rawVerticalPickPosition(RawMaterialMemory::Site site, bool black)
 {
+    if (black) return BlackPickupTestConfig::M7_PICK_POSITION_TENTH_MM;
     using RawMaterialMemory::Site;
     if (site == Site::Previous) return ArmActionConfig::RawPick::M7_PICK_PREVIOUS_POSITION_TENTH_MM;
     if (site == Site::Next) return ArmActionConfig::RawPick::M7_PICK_NEXT_POSITION_TENTH_MM;
@@ -961,9 +977,13 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
                             uint8_t storageSlotNumber,
                             bool keepPreparedGripperAngle = false)
 {
+    const bool black = expectedColor == Black;
+    const auto &grip = black ? Config::BLACK_RAW_GRIP : Config::RAW_GRIP;
+    const uint16_t pickVelocity = black ? BlackMaterialConfig::RawPick::M7_PICK_VELOCITY : Config::M7_PICK_VELOCITY;
+    const uint16_t pickAcceleration = black ? BlackMaterialConfig::RawPick::M7_PICK_ACCELERATION : Config::M7_PICK_ACCELERATION;
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
-        ArmActionConfig::RawPick::MOTION);
-    setTimeCoefficient(Config::PICKUP_TIME_COEFFICIENT);
+        black ? BlackMaterialConfig::RawPick::MOTION : ArmActionConfig::RawPick::MOTION);
+    setTimeCoefficient(activeActionMotion->timeCoefficient);
     rawMaterialTracker.reset();
     bool usePickupReference = pickupReferenceValid;
     // 从前往取料位置开始冻结可见数字，期间的观测和换位只更新内部工作状态。
@@ -994,10 +1014,9 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
         if (result != RawNeighborResult::Ready) return result;
         Serial.println("RAW SITE: target recognized, lower to site pickup depth");
         confirmRawMaterialMemoryForGrip(expectedColor);
-        moveVertical(rawVerticalPickPosition(rawActivePickupSite),
-                     Config::M7_PICK_VELOCITY, Config::M7_PICK_ACCELERATION);
+        moveVertical(rawVerticalPickPosition(rawActivePickupSite, black), pickVelocity, pickAcceleration);
         if (!waitVerticalArrival()) return RawNeighborResult::Failed;
-        closeGripperAndWait();
+        closeGripperAndWait(grip, black);
         markRawMaterialMemoryPicked(expectedColor, storageSlotNumber);
         state = 0x33;
         searchStartedAt = millis(); // 邻位独立识别完成后，保证原入盘阶段可正常执行。
@@ -1031,9 +1050,9 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
             }
             else
             {
-                openRawPickGripper();
-                const uint32_t settleMs = phaseDelayMs(Config::GROUND_PICK_GRIPPER_OPEN_SETTLE_MS);
-                if (!usePickupReference && RawMaterialMemoryConfig::ENABLED)
+                openRawPickGripper(grip.open);
+                const uint32_t settleMs = black ? grip.openSettleMs : phaseDelayMs(grip.openSettleMs);
+                if (!Config::BLACK_PICK_TEST && !usePickupReference && RawMaterialMemoryConfig::ENABLED)
                 {
                     const uint32_t openedAt = millis();
                     while (millis() - openedAt < settleMs)
@@ -1057,26 +1076,38 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
 
         case 0x10:
         {
-            // 只做已固定参考下的选位；错色换位不能重新张爪或再次建立首个参考。
+            // 参考位已锁定。单点模式回原参考位等待目标色。
             usePickupReference = true;
-            const auto neighbor = pickRememberedNeighbor();
-            if (neighbor == RawNeighborResult::Ready || neighbor == RawNeighborResult::Retarget) break;
-            if (neighbor == RawNeighborResult::Failed) return false;
+            if (RawMaterialPositionConfig::ENABLED)
+            {
+                const auto neighbor = pickRememberedNeighbor();
+                if (neighbor == RawNeighborResult::Ready || neighbor == RawNeighborResult::Retarget) break;
+                if (neighbor == RawNeighborResult::Failed) return false;
+            }
             rawActivePickupSite = RawMaterialMemory::Site::Anchor;
             repeatingAnchor = rawPickupHistory.sameSite(RawMaterialMemory::Site::Anchor);
             inwardCorrection = RawMaterialChassisAssist::InwardCorrection{};
             m6Correction = RawMaterialPositioning::CorrectionInterval{};
-            const auto anchorTarget = rawPickupHistory.reuse(RawMaterialMemory::Site::Anchor,
-                rawMaterialPositions.get(RawMaterialMemory::Site::Anchor));
-            prepareRawTrackingVisit(RawMaterialMemory::Site::Anchor, expectedColor);
-            if (!moveRawChassisAssistTo(anchorTarget.chassisApproachMm)) return false;
+            const auto fixedAnchor = rawMaterialPositions.get(RawMaterialMemory::Site::Anchor);
+            if (!fixedAnchor.locked) return false;
+            const auto anchorTarget = RawMaterialPositionConfig::ENABLED
+                ? rawPickupHistory.reuse(RawMaterialMemory::Site::Anchor, fixedAnchor)
+                : fixedAnchor;
+            if (RawMaterialPositionConfig::ENABLED)
+            {
+                prepareRawTrackingVisit(RawMaterialMemory::Site::Anchor, expectedColor);
+                if (!moveRawChassisAssistTo(anchorTarget.chassisApproachMm)) return false;
+            }
             Serial.println("RAW SITE: restore fixed anchor pose; analyze fresh colors after arrival");
             baseAxis.moveTo(anchorTarget.pose.m5);
             moveHorizontal(anchorTarget.pose.m6);
-            if (RawMaterialPositionConfig::ENABLED) focusRawMaterialSite(RawMaterialMemory::Site::Anchor);
             camera.discard();
-            rawMaterialTracker.preextensionComplete();
-            state = 0x18;
+            if (RawMaterialPositionConfig::ENABLED)
+            {
+                focusRawMaterialSite(RawMaterialMemory::Site::Anchor);
+                rawMaterialTracker.preextensionComplete();
+            }
+            state = RawMaterialPositionConfig::ENABLED ? 0x18 : 0x24;
             break;
         }
 
@@ -1093,7 +1124,13 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
                 }
                 break;
             }
-            const auto inward = repeatingAnchor ? RawMaterialChassisAssist::Decision::None :
+            if (Config::BLACK_PICK_TEST && frame.color != expectedColor)
+            {
+                referenceStabilityStarted = false;
+                break;
+            }
+            const auto inward = !RawMaterialPositionConfig::ENABLED || repeatingAnchor
+                ? RawMaterialChassisAssist::Decision::None :
                 correctRawM6Inward(inwardCorrection, m6Correction, anchorM6Vision,
                                    frame.color, pickupReferenceValid ? expectedColor : frame.color,
                                    frame.dy, Config::HORIZONTAL_DIRECTION_SIGN);
@@ -1120,7 +1157,7 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
                 state = 0x10;
                 break;
             }
-            if (frame.color < 1 || frame.color > 6 ||
+            if (!isMaterialColor(frame.color) ||
                 (usePickupReference && frame.color != expectedColor))
             {
                 break;
@@ -1243,15 +1280,13 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
             }
             Serial.println("HIGH POSITION: lower to final pickup depth");
             confirmRawMaterialMemoryForGrip(expectedColor);
-            moveVertical(rawVerticalPickPosition(rawActivePickupSite),
-                         Config::M7_PICK_VELOCITY,
-                         Config::M7_PICK_ACCELERATION);
+            moveVertical(rawVerticalPickPosition(rawActivePickupSite, black), pickVelocity, pickAcceleration);
             if (!waitVerticalArrival())
             {
                 return false;
             }
             Serial.println("TARGET READY: close ID4 gripper without a second low-position wait");
-            closeGripperAndWait();
+            closeGripperAndWait(grip, black);
             markRawMaterialMemoryPicked(expectedColor, storageSlotNumber);
             Serial.print("DETECTION TO GRIP(ms)=");
             Serial.println(millis() - detectedAt);
@@ -1262,11 +1297,12 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
         case 0x24:
         {
             VisionFrame frame;
-            if (!camera.poll(frame))
+            if (!camera.poll(frame) || (Config::BLACK_PICK_TEST && frame.color != expectedColor))
             {
                 break;
             }
-            const auto inward = repeatingAnchor ? RawMaterialChassisAssist::Decision::None :
+            const auto inward = !RawMaterialPositionConfig::ENABLED || repeatingAnchor
+                ? RawMaterialChassisAssist::Decision::None :
                 correctRawM6Inward(inwardCorrection, m6Correction, anchorM6Vision,
                                    frame.color, expectedColor, frame.dy, Config::HORIZONTAL_DIRECTION_SIGN);
             if (inward != RawMaterialChassisAssist::Decision::None)
@@ -1299,22 +1335,21 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
             {
                 break;
             }
+            if (detectedAt == 0) detectedAt = millis();
             Serial.print("PICKUP: required color arrived: ");
             Serial.println(colorName(expectedColor));
             confirmRawMaterialMemoryForGrip(expectedColor);
-            const float pickupDepth = rawVerticalPickPosition(rawActivePickupSite);
+            const float pickupDepth = rawVerticalPickPosition(rawActivePickupSite, black);
             if (fabsf(verticalCommandPosition - pickupDepth) > 0.5f)
             {
                 Serial.println("TARGET READY: lower to final pickup depth and grip");
-                moveVertical(pickupDepth,
-                             Config::M7_PICK_VELOCITY,
-                             Config::M7_PICK_ACCELERATION);
+                moveVertical(pickupDepth, pickVelocity, pickAcceleration);
                 if (!waitVerticalArrival())
                 {
                     return false;
                 }
             }
-            closeGripperAndWait();
+            closeGripperAndWait(grip, black);
             markRawMaterialMemoryPicked(expectedColor, storageSlotNumber);
             Serial.print("DETECTION TO GRIP(ms)=");
             Serial.println(millis() - detectedAt);
@@ -1331,13 +1366,17 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
             Serial.print("PICKUP PHASE(ms, including lift)=");
             Serial.println(millis() - pickupPhaseStartedAt);
 
-            setTimeCoefficient(Config::PLACE_RETURN_TIME_COEFFICIENT);
+            if (black && !waitVerticalArrival()) return false;
+
+            setTimeCoefficient(black ? BlackMaterialConfig::Tray::TIME_COEFFICIENT
+                                     : Config::PLACE_RETURN_TIME_COEFFICIENT);
             placeReturnStartedAt = millis();
             Serial.print("STATE 0x33: place material on storage slot ");
             Serial.println(storageSlotNumber);
             Serial.println("STATE 0x33: short hold at high position");
-            delay(phaseDelayMs(Config::POST_PICK_HIGH_HOLD_MS));
-            placeMaterialOnStorageSlot(storageSlotNumber);
+            delay(phaseDelayMs(black ? BlackMaterialConfig::Tray::POST_PICK_HIGH_HOLD_MS
+                                    : Config::StoragePlace::POST_PICK_HIGH_HOLD_MS));
+            placeMaterialOnStorageSlot(storageSlotNumber, black);
             return true;
 
         default:
@@ -1423,8 +1462,12 @@ bool pickRecognizedMaterial(uint8_t expectedColor, uint8_t storageSlotNumber,
 
 void runOnce()
 {
+    constexpr auto &colors = RawPickupTestConfig::PICK_COLOR_SEQUENCE;
+    static_assert(sizeof(colors) / sizeof(colors[0]) == Config::STORAGE_SLOT_COUNT,
+                  "Set one ArmTest color for each storage slot");
     testState = TestState::Running;
-    Serial.println("START: fixed color order Yellow/Blue/Green with M5 compensation");
+    Serial.println(Config::BLACK_PICK_TEST ? "START: single black pickup, target ASCII X"
+                                         : "START: configured raw pickup batch");
     delay(Config::START_DELAY_MS);
 
     if (!initializePickupHardware())
@@ -1442,16 +1485,32 @@ void runOnce()
     pickupReferenceValid = false;
     pickupReferenceBaseAngle = 0.0f;
     pickupReferenceHorizontalPosition = 0.0f;
-    beginRawMaterialMemory(Config::PICK_COLOR_SEQUENCE);
+    if constexpr (Config::BLACK_PICK_TEST)
+    {
+        beginRawMaterialMemory(nullptr);
+        const bool placed = pickRecognizedMaterial(Black, TaskPlanner::BLACK_STORAGE_SLOT);
+        camera.stop();
+        testState = placed ? TestState::Passed : TestState::Failed;
+        Serial.print(placed ? "RESULT: PASS - black material placed in storage slot "
+                            : "RESULT: FAIL - black pickup for storage slot ");
+        Serial.println(TaskPlanner::BLACK_STORAGE_SLOT);
+        return;
+    }
+
+    beginRawMaterialMemory(colors);
+    preserveArmPoseBetweenMaterials = true;
 
     bool pickupPassed = true;
-    for (uint8_t slot = 1; slot <= Config::STORAGE_SLOT_COUNT; ++slot)
+    uint8_t slots[Config::STORAGE_SLOT_COUNT];
+    TaskPlanner::assignStorageSlots(colors, slots);
+    for (uint8_t item = 0; item < Config::STORAGE_SLOT_COUNT; ++item)
     {
-        if (slot > 1)
+        if (item > 0)
         {
             prepareNextMaterialPickup();
         }
-        const uint8_t expectedColor = Config::PICK_COLOR_SEQUENCE[slot - 1];
+        const uint8_t expectedColor = colors[item];
+        const uint8_t slot = slots[item];
         Serial.print("BATCH PICK: ");
         Serial.print(colorName(expectedColor));
         Serial.print('(');
@@ -1467,6 +1526,7 @@ void runOnce()
 
     // 整批结束才返回原停车点，离区及下一批始终沿用原地图基准。
     const bool chassisRestored = moveRawChassisAssistTo(0.0f);
+    preserveArmPoseBetweenMaterials = false;
     pickupPassed = pickupPassed && chassisRestored;
     if (pickupPassed)
     {
@@ -1502,10 +1562,21 @@ void ARMTEST_SETUP_NAME()
 
     delay(200);
     Serial.println();
-    Serial.println("=== ARMTEST: VISUAL PICK DEBUG ===");
-    Serial.println("Before PB9: ID6 near, ID7 high, M5 at pickup heading.");
-    Serial.println("PB9 picks 3 recognized materials into storage slots 1/2/3.");
-    Serial.println("Neighbor pickup: chassis may assist at M6 limit within configured approach limit; use configured raw work heading.");
+    Serial.println(Config::BLACK_PICK_TEST ? "=== BLACKPICKTEST: RAW PICKUP ==="
+                                         : "=== ARMTEST: VISUAL PICK DEBUG ===");
+    Serial.println("Before PB9: M6 at zero, M7 high, M5 at raw pickup zero.");
+    if constexpr (Config::BLACK_PICK_TEST)
+    {
+        Serial.print("Press PB9 once: pick ASCII X and place into storage slot ");
+        Serial.println(TaskPlanner::BLACK_STORAGE_SLOT);
+    }
+    else
+    {
+        Serial.println("PB9 picks 3 recognized materials into storage slots 1/2/3.");
+        Serial.println(RawMaterialPositionConfig::ENABLED
+                           ? "Neighbor pickup: chassis may assist at M6 limit; use configured raw work heading."
+                           : "Fixed pickup: reset to the first reference pose and wait for each target color.");
+    }
 }
 
 void ARMTEST_LOOP_NAME()

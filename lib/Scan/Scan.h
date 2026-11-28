@@ -27,7 +27,7 @@ extern char strQR[];
 extern bool scanFlag;
 extern int rounds;          // 圈数
 extern int dataIndex;       // 数据索引
-extern int qr_int_str[TASK_ITEM_COUNT]; // 两批物料颜色，编号1~6
+extern int qr_int_str[TASK_ITEM_COUNT]; // 两批物料颜色，数字类别 1～4、6，黑色为 ASCII 'X'
 extern int qr_position[TASK_ITEM_COUNT]; // 两批物料在粗加工区的位置，编号1~3
 extern char str[100];
 

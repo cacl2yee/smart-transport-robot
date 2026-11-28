@@ -1,4 +1,6 @@
 #include "FinalTask.h"
+#include "BlackMaterialConfig.h"
+#include "MaterialColor.h"
 
 // 复用PutTest及其内部PickStorageTest/StorageTest的全部实机参数。
 #define PUTTEST_SETUP_NAME putTestEmbeddedSetup
@@ -49,12 +51,32 @@ constexpr uint32_t VISION_STORAGE_TRAY_SETTLE_MS = 0; // 储料盘转到视觉�
 constexpr float TEMP_COLOR_CENTER_TOLERANCE_PX = ArmActionConfig::TemporaryScan::CENTER_TOLERANCE_PX;
 constexpr uint8_t TEMP_COLOR_STABLE_FRAME_COUNT = ArmActionConfig::TemporaryScan::STABLE_FRAME_COUNT;
 constexpr uint32_t TEMP_COLOR_ALIGN_TIMEOUT_MS = ArmActionConfig::TemporaryScan::ALIGN_TIMEOUT_MS;
-constexpr uint8_t TEMPORARY_COUPLING_DIGIT = 2; // 第二轮暂存区只识别中间环物料圆心
+constexpr uint8_t STACKING_COUPLING_DIGIT = 2; // 第二轮最终放料区只识别中间环物料圆心
+#ifdef ROBOT_GRID_CHASSIS
+namespace BlackDigit = BlackMaterialConfig::GridDigit;
+constexpr const auto &BLACK_TRAY_PICK = BlackDigit2TestConfig::TrayPick::PROFILE;
+constexpr const auto &BLACK_GROUND_PLACE = BlackDigit2TestConfig::Place::PROFILE;
+constexpr const auto &BLACK_STACK_PLACE = BlackDigit::STACK_PLACE;
+constexpr float BLACK_M6_EXTRA_EXTENSION_TENTH_MM = BlackDigit2TestConfig::Place::M6_EXTRA_EXTENSION_MM * 10.0f;
+constexpr float BLACK_DIGIT_Y_OFFSET_TENTH_MM =
+    BlackDigitScan::RESULT_CAMERA_Y_OFFSET_MM * 10.0f * BlackDigitScan::HORIZONTAL_DIRECTION_SIGN;
+RecordedPutPose firstPickBackDigitCenters[4];
+Digit1PredictionConfig::Compensation firstPickBackDigit1Compensation{};
+#else
+constexpr const auto &BLACK_TRAY_PICK = BlackMaterialConfig::TrayPick::PROFILE;
+constexpr const auto &BLACK_GROUND_PLACE = BlackMaterialConfig::DigitPlace::GROUND;
+constexpr const auto &BLACK_STACK_PLACE = BlackMaterialConfig::DigitPlace::STACK;
+constexpr float BLACK_M6_EXTRA_EXTENSION_TENTH_MM = BlackMaterialConfig::DigitPlace::EXTRA_M6_EXTENSION_MM * 10.0f;
+#endif
+constexpr float STACKING_Y_OFFSET_TENTH_MM =
+    cameraResultYOffsetTenthMm(ArmActionConfig::TemporaryScan::HORIZONTAL_DIRECTION_SIGN);
 bool finalArmInitialized = false;
-RecordedPutPose firstCoarsePoses[4];
-bool firstCoarsePosesValid = false;
-RecordedPutPose firstTemporaryPoses[4];
-bool firstTemporaryPosesValid = false;
+RecordedPutPose firstPickBackPoses[4];
+bool firstPickBackPosesValid = false;
+RecordedPutPose firstStackingPoses[4];
+bool firstStackingPosesValid = false;
+float firstLayerAnchorM6ExtensionTenthMm = DIGIT_PLACE_M6_EXTRA_EXTENSION_TENTH_MM;
+float firstLayerAnchorYOffsetTenthMm = STACKING_Y_OFFSET_TENTH_MM;
 bool digitAreaPreparedOnArrival = false;
 bool storageTrayAtVisionAngle = false;
 uint32_t storageTrayVisionReadyAt = 0;
@@ -70,8 +92,9 @@ enum class DigitAreaTravelState : uint8_t
 };
 
 DigitAreaTravelState digitAreaTravelState = DigitAreaTravelState::None;
+const DigitScanProfile *travelDigitScan = &DEFAULT_DIGIT_SCAN;
 float travelScanPosition = Config::PUT_LOWEST_POSITION;
-bool travelReuseTemporaryCoordinates = false;
+bool travelReuseStackingCoordinates = false;
 uint32_t travelScanReadyAt = 0;
 
 struct TemporaryColorFrame
@@ -169,7 +192,7 @@ bool armPlanePointToPose(const ArmPlanePoint &point,
 
 bool coupleSecondRoundPoses(const RecordedPutPose firstRound[4],
                             const RecordedPutPose &secondDigit2,
-                            RecordedPutPose secondRound[4])
+                            RecordedPutPose secondRound[4], uint8_t onlyDigit = 0)
 {
     ArmPlanePoint firstDigit2Point;
     ArmPlanePoint secondDigit2Point;
@@ -186,7 +209,9 @@ bool coupleSecondRoundPoses(const RecordedPutPose firstRound[4],
         secondDigit2.baseAngle - firstRound[2].baseAngle;
     secondRound[2] = secondDigit2;
 
-    for (uint8_t digit = 1; digit <= 3; ++digit)
+    const uint8_t firstDigit = onlyDigit == 0 ? 1 : onlyDigit;
+    const uint8_t lastDigit = onlyDigit == 0 ? 3 : onlyDigit;
+    for (uint8_t digit = firstDigit; digit <= lastDigit; ++digit)
     {
         if (digit == 2)
         {
@@ -216,7 +241,7 @@ bool coupleSecondRoundPoses(const RecordedPutPose firstRound[4],
     Serial.print(offsetX);
     Serial.print('/');
     Serial.println(offsetY);
-    for (uint8_t digit = 1; digit <= 3; ++digit)
+    for (uint8_t digit = firstDigit; digit <= lastDigit; ++digit)
     {
         Serial.print("COUPLED DIGIT pose digit/M5/M6=");
         Serial.print(digit);
@@ -227,6 +252,53 @@ bool coupleSecondRoundPoses(const RecordedPutPose firstRound[4],
     }
     return true;
 }
+
+#ifdef ROBOT_GRID_CHASSIS
+bool resolveBlackDigitPose(const RecordedPutPose centers[4], uint8_t digit,
+                           const Digit1PredictionConfig::Compensation &digit1Compensation,
+                           RecordedPutPose &pose)
+{
+    if (digit == 1)
+    {
+        auto digit2 = centers[2];
+        auto digit3 = centers[3];
+        compensateDigitResultY(digit2, BLACK_DIGIT_Y_OFFSET_TENTH_MM);
+        compensateDigitResultY(digit3, BLACK_DIGIT_Y_OFFSET_TENTH_MM);
+        return predictDigit1Pose(digit2, digit3, pose, digit1Compensation);
+    }
+    pose = centers[digit];
+    compensateDigitResultY(pose, BLACK_DIGIT_Y_OFFSET_TENTH_MM);
+    return true;
+}
+
+bool coupleBlackPickBackPose(const RecordedPutPose &secondCenter, uint8_t digit,
+                             RecordedPutPose &pose)
+{
+    auto secondDigit2 = secondCenter;
+    compensateDigitResultY(secondDigit2, BLACK_DIGIT_Y_OFFSET_TENTH_MM);
+    if (digit == 2)
+    {
+        pose = secondDigit2;
+        return true;
+    }
+
+    RecordedPutPose firstRound[4];
+    firstRound[2] = firstPickBackDigitCenters[2];
+    compensateDigitResultY(firstRound[2], BLACK_DIGIT_Y_OFFSET_TENTH_MM);
+    if (!resolveBlackDigitPose(firstPickBackDigitCenters, digit,
+                              firstPickBackDigit1Compensation, firstRound[digit]))
+    {
+        return false;
+    }
+    RecordedPutPose secondRound[4];
+    if (!coupleSecondRoundPoses(firstRound, secondDigit2, secondRound, digit))
+    {
+        return false;
+    }
+    pose = secondRound[digit];
+    return true;
+}
+#endif
 
 class TemporaryColorReceiver
 {
@@ -287,7 +359,7 @@ private:
 
 TemporaryColorReceiver temporaryColorReceiver;
 
-void setCameraFillLight(bool enabled)
+void setCameraFillLight(bool enabled, uint32_t settleMs = FILL_LIGHT_ON_SETTLE_MS)
 {
     const uint8_t command[3] = {
         FILL_LIGHT_COMMAND_HEADER,
@@ -303,7 +375,7 @@ void setCameraFillLight(bool enabled)
     Serial.println(enabled ? "CAMERA FILL LIGHT: ON" : "CAMERA FILL LIGHT: OFF");
     if (enabled)
     {
-        delay(FILL_LIGHT_ON_SETTLE_MS);
+        delay(settleMs);
         digitReceiver.discard();
     }
 }
@@ -434,7 +506,7 @@ bool alignTemporaryMaterialCenter(RecordedPutPose &pose,
             delay(1);
             continue;
         }
-        // 第二轮暂存区只使用圆心坐标纠偏；二维码颜色已经决定了物料
+        // 第二轮最终放料区只使用圆心坐标纠偏；二维码颜色已经决定了物料
         // 的储料盘槽位和放置顺序，此处不再过滤相机返回的颜色字段。
         const float distance = sqrtf(
             static_cast<float>(frame.dx * frame.dx + frame.dy * frame.dy));
@@ -475,10 +547,11 @@ bool alignTemporaryMaterialCenter(RecordedPutPose &pose,
     return false;
 }
 
-void takeMaterialFromRecordedDigit(const RecordedPutPose &pose)
+void takeMaterialFromRecordedDigit(const RecordedPutPose &pose, bool black)
 {
+    const auto &profile = black ? BlackMaterialConfig::DigitPick::PROFILE : ArmActionConfig::GroundPick::PROFILE;
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
-        ArmActionConfig::GroundPick::MOTION);
+        *profile.motion);
     Serial.print("PICK BACK FROM DIGIT ");
     Serial.println(pose.digit);
 
@@ -487,40 +560,38 @@ void takeMaterialFromRecordedDigit(const RecordedPutPose &pose)
     prepareArmForSafeRotation();
 
     // 地面夹取使用自己的夹爪参数，不再复用储料盘夹取参数。
-    gripper.setAngle(ArmActionConfig::GroundPick::GRIPPER_OPEN_ANGLE_DEG,
-                     phaseDelayMs(ArmActionConfig::GroundPick::GRIPPER_OPEN_TIME_MS),
-                     ArmActionConfig::GroundPick::GRIPPER_OPEN_POWER_MW);
-    delay(phaseDelayMs(ArmActionConfig::GroundPick::GRIPPER_OPEN_SETTLE_MS));
+    const auto &grip = profile.gripper;
+    gripper.setAngle(grip.open.angle, phaseDelayMs(grip.open.timeMs), grip.open.powerMw);
+    delay(phaseDelayMs(grip.openSettleMs));
     const uint8_t targetIndex = constrain(pose.digit, 1, 3) - 1;
-    baseAxis.moveTo(pose.baseAngle + ArmActionConfig::GroundPick::M5_TARGET_OFFSETS_TENTH_DEG[targetIndex]);
+    baseAxis.moveTo(pose.baseAngle + profile.m5Offsets[targetIndex]);
     // 保持M7高位伸长M6，等待M6停稳后再分段下降到夹取高度。
-    moveHorizontal(pose.horizontalPosition + ArmActionConfig::GroundPick::M6_TARGET_OFFSETS_TENTH_MM[targetIndex]);
-    moveVertical(ArmActionConfig::GroundPick::M7_APPROACH_POSITION_TENTH_MM,
-                 ArmActionConfig::GroundPick::M7_APPROACH_VELOCITY,
-                 ArmActionConfig::GroundPick::M7_APPROACH_ACCELERATION);
-    moveVertical(ArmActionConfig::GroundPick::M7_POSITION_TENTH_MM,
-                 ArmActionConfig::GroundPick::M7_DOWN_VELOCITY,
-                 ArmActionConfig::GroundPick::M7_DOWN_ACCELERATION);
-    delay(ArmActionConfig::GroundPick::EXTRA_M7_TRAVEL_WAIT_MS);
-    delay(ArmActionConfig::GroundPick::BEFORE_GRIPPER_CLOSE_MS);
+    moveHorizontal(pose.horizontalPosition + profile.m6Offsets[targetIndex]);
+    moveVertical(profile.approachDepth, profile.approachVelocity, profile.approachAcceleration);
+    moveVertical(profile.pickupDepth, profile.downVelocity, profile.downAcceleration);
+    delay(profile.extraTravelWaitMs);
+    delay(grip.beforeCloseMs);
     Serial.println("GROUND PICK: close gripper");
-    gripper.setAngle(ArmActionConfig::GroundPick::GRIPPER_CLOSE_ANGLE_DEG,
-                     phaseDelayMs(ArmActionConfig::GroundPick::GRIPPER_CLOSE_TIME_MS),
-                     ArmActionConfig::GroundPick::GRIPPER_CLOSE_POWER_MW);
-    delay(phaseDelayMs(ArmActionConfig::GroundPick::AFTER_GRIPPER_CLOSE_MS));
+    gripper.setAngle(grip.close.angle, phaseDelayMs(grip.close.timeMs), grip.close.powerMw);
+    delay(phaseDelayMs(grip.afterCloseMs));
     // 原本由紧接着的回存函数抬高；现在在此执行同一次抬高，速度归地面夹取管理。
     moveVertical(Config::VERTICAL_HIGH_POSITION,
                  activeActionMotion->m7LiftVelocity,
                  activeActionMotion->m7LiftAcceleration);
 }
 
-void takeMaterialFromStorageContinuous(uint8_t slotNumber)
+void takeMaterialFromStorageContinuous(uint8_t slotNumber, bool black)
 {
+    Serial.print("CONTINUOUS TAKE FROM STORAGE SLOT ");
+    Serial.println(slotNumber);
+    if (black)
+    {
+        takeConfiguredStorageMaterial(BLACK_TRAY_PICK);
+        return;
+    }
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
         ArmActionConfig::StoragePick::MOTION);
     slotNumber = constrain(slotNumber, 1, Config::STORAGE_SLOT_COUNT);
-    Serial.print("CONTINUOUS TAKE FROM STORAGE SLOT ");
-    Serial.println(slotNumber);
     // 粗加工区和暂存区取料统一时序：M7高位 -> M6收回 -> ID5转盘 -> M5转向。
     prepareArmForSafeRotation();
     openPickGripper();
@@ -539,34 +610,47 @@ void takeMaterialFromStorageContinuous(uint8_t slotNumber)
                  activeActionMotion->m7LiftAcceleration);
 }
 
-void placeMaterialBackIntoStorage(uint8_t slotNumber)
+void placeMaterialBackIntoStorage(uint8_t slotNumber, bool black)
 {
+    namespace Place = ArmActionConfig::GroundToStorage;
+    namespace BlackTray = BlackMaterialConfig::Tray;
+    static constexpr ArmActionConfig::TrayDropProfile regularDrop = {
+        &Place::MOTION, Place::M7_POSITION_TENTH_MM, Place::M7_DOWN_VELOCITY,
+        Place::M7_DOWN_ACCELERATION, Place::ID5_SPEED,
+        {Place::GRIPPER_RELEASE_ANGLE_DEG, Place::GRIPPER_RELEASE_TIME_MS, Place::GRIPPER_RELEASE_POWER_MW},
+        Place::BEFORE_RELEASE_MS, Place::AFTER_RELEASE_MS};
+    const auto &profile = black ? BlackMaterialConfig::TRAY_DROP : regularDrop;
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
-        ArmActionConfig::GroundToStorage::MOTION);
+        *profile.motion);
     slotNumber = constrain(slotNumber, 1, Config::STORAGE_SLOT_COUNT);
     Serial.print("RETURN MATERIAL TO STORAGE SLOT ");
     Serial.println(slotNumber);
 
     // 从粗加工区/暂存区回存前，先高位收M6，再转动储料盘和M5。
+#ifdef ROBOT_GRID_CHASSIS
+    {
+        ArmActionConfig::MotionScope retractMotion(activeActionMotion, activeTimeCoefficient,
+            black ? BlackDigit::TRAY_RETRACT_MOTION : *profile.motion);
+        prepareArmForSafeRotation();
+    }
+#else
     prepareArmForSafeRotation();
-    storageServo.setSpeed(ArmActionConfig::GroundToStorage::ID5_SPEED);
-    storageServo.setRawAngle(ArmActionConfig::GroundToStorage::ID5_SLOT_ANGLES_DEG[slotNumber - 1]);
+#endif
+    storageServo.setSpeed(profile.traySpeed);
+    storageServo.setRawAngle(black ? BlackTray::ID5_ANGLE_DEG : Place::ID5_SLOT_ANGLES_DEG[slotNumber - 1]);
     storageServo.wait();
-    baseAxis.moveTo(ArmActionConfig::GroundToStorage::M5_SLOT_ANGLES_TENTH_DEG[slotNumber - 1]);
-    const float horizontalTarget = ArmActionConfig::GroundToStorage::M6_SLOT_POSITIONS_TENTH_MM[slotNumber - 1];
+    baseAxis.moveTo(black ? BlackTray::M5_ANGLE_TENTH_DEG : Place::M5_SLOT_ANGLES_TENTH_DEG[slotNumber - 1]);
+    const float horizontalTarget = black ? BlackTray::M6_POSITION_TENTH_MM
+                                         : Place::M6_SLOT_POSITIONS_TENTH_MM[slotNumber - 1];
     if (fabsf(horizontalTarget -
               horizontalCommandPosition) > 0.5f)
     {
         moveHorizontal(horizontalTarget);
     }
-    moveVertical(ArmActionConfig::GroundToStorage::M7_POSITION_TENTH_MM,
-                 ArmActionConfig::GroundToStorage::M7_DOWN_VELOCITY,
-                 ArmActionConfig::GroundToStorage::M7_DOWN_ACCELERATION);
-    delay(ArmActionConfig::GroundToStorage::BEFORE_RELEASE_MS);
-    gripper.setAngle(ArmActionConfig::GroundToStorage::GRIPPER_RELEASE_ANGLE_DEG,
-                     phaseDelayMs(ArmActionConfig::GroundToStorage::GRIPPER_RELEASE_TIME_MS),
-                     ArmActionConfig::GroundToStorage::GRIPPER_RELEASE_POWER_MW);
-    delay(phaseDelayMs(ArmActionConfig::GroundToStorage::AFTER_RELEASE_MS));
+    moveVertical(profile.depth, profile.velocity, profile.acceleration);
+    delay(profile.beforeReleaseMs);
+    gripper.setAngle(profile.release.angle, phaseDelayMs(profile.release.timeMs), profile.release.powerMw);
+    delay(phaseDelayMs(profile.afterReleaseMs));
     // 中间动作只抬升M7；三件全部完成后统一复位。
     moveVertical(Config::VERTICAL_HIGH_POSITION,
                  activeActionMotion->m7LiftVelocity,
@@ -584,12 +668,10 @@ void placeMaterialAtDepth(const RecordedPutPose &pose, float placeDepth,
     Serial.println(placeDepth);
     // 从储料盘转向粗加工区/暂存区数字位前，先高位收回M6，再转M5。
     prepareArmForSafeRotation();
-    const uint8_t targetIndex = constrain(pose.digit, 1, 3) - 1;
-    baseAxis.moveTo(pose.baseAngle + profile.m5Offsets[targetIndex]);
-    const float horizontalTarget = pose.horizontalPosition + profile.m6Offsets[targetIndex];
-    if (fabsf(horizontalTarget - horizontalCommandPosition) > 0.5f)
+    baseAxis.moveTo(pose.baseAngle);
+    if (fabsf(pose.horizontalPosition - horizontalCommandPosition) > 0.5f)
     {
-        moveHorizontal(horizontalTarget);
+        moveHorizontal(pose.horizontalPosition);
     }
     moveVertical(placeDepth,
                  profile.velocity,
@@ -608,14 +690,14 @@ void placeMaterialAtDepth(const RecordedPutPose &pose, float placeDepth,
 void serviceDigitAreaTravel()
 {
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
-        travelReuseTemporaryCoordinates ? ArmActionConfig::TemporaryScan::MOTION
-                                       : ArmActionConfig::DigitScan::MOTION);
+        travelReuseStackingCoordinates ? ArmActionConfig::TemporaryScan::MOTION
+                                       : travelDigitScan->motion);
     switch (digitAreaTravelState)
     {
     case DigitAreaTravelState::WaitingForReset:
-        if (travelReuseTemporaryCoordinates && !firstTemporaryPosesValid)
+        if (travelReuseStackingCoordinates && !firstStackingPosesValid)
         {
-            Serial.println("TRAVEL SCAN ERROR: first temporary pose unavailable");
+            Serial.println("TRAVEL SCAN ERROR: first-layer pose unavailable");
             digitAreaTravelState = DigitAreaTravelState::Failed;
             return;
         }
@@ -627,11 +709,11 @@ void serviceDigitAreaTravel()
             return;
         }
         // 途中保持ID5在离区复位角，不发送识别角命令；到站后再转出。
-        if (travelReuseTemporaryCoordinates)
+        if (travelReuseStackingCoordinates)
         {
-            // 第二批暂存先在M7高位、M6收回时转到2号环底层物料方向。
+            // 第二批最终放料先在M7高位、M6收回时转到2号环底层物料方向。
             // M6仍保持收回，抵达后再伸出，避免带着伸出的机械臂行驶。
-            baseAxis.startMoveTo(firstTemporaryPoses[TEMPORARY_COUPLING_DIGIT].baseAngle);
+            baseAxis.startMoveTo(firstStackingPoses[STACKING_COUPLING_DIGIT].baseAngle);
         }
         digitAreaTravelState = DigitAreaTravelState::WaitingForBase;
         return;
@@ -645,10 +727,10 @@ void serviceDigitAreaTravel()
         Serial.print("TRAVEL SCAN: lower M7 while chassis travels, target(0.1mm)=");
         Serial.println(travelScanPosition);
         startVerticalMove(travelScanPosition,
-                          travelReuseTemporaryCoordinates ? ArmActionConfig::TemporaryScan::M7_DOWN_VELOCITY
-                                                         : ArmActionConfig::DigitScan::M7_DOWN_VELOCITY,
-                          travelReuseTemporaryCoordinates ? ArmActionConfig::TemporaryScan::M7_DOWN_ACCELERATION
-                                                         : ArmActionConfig::DigitScan::M7_DOWN_ACCELERATION);
+                          travelReuseStackingCoordinates ? ArmActionConfig::TemporaryScan::M7_DOWN_VELOCITY
+                                                         : travelDigitScan->m7Velocity,
+                          travelReuseStackingCoordinates ? ArmActionConfig::TemporaryScan::M7_DOWN_ACCELERATION
+                                                         : travelDigitScan->m7Acceleration);
         travelScanReadyAt = millis() + phaseDelayMs(activeActionMotion->m7SettleMs);
         digitAreaTravelState = DigitAreaTravelState::Lowering;
         return;
@@ -712,18 +794,21 @@ bool FinalTask_ResetStorageTray()
     return true;
 }
 
-void FinalTask_BeginDigitAreaTravel(bool reuseTemporaryCoordinates,
-                                   float scanPosition)
+void FinalTask_BeginDigitAreaTravel(bool reuseStackingCoordinates,
+                                   float scanPosition, [[maybe_unused]] bool useBlackScan)
 {
     if (!finalArmInitialized)
     {
         return;
     }
-    travelReuseTemporaryCoordinates = reuseTemporaryCoordinates;
+    travelReuseStackingCoordinates = reuseStackingCoordinates;
+#ifdef ROBOT_GRID_CHASSIS
+    travelDigitScan = useBlackScan ? &BLACK_DIGIT_SCAN : &DEFAULT_DIGIT_SCAN;
+#endif
     travelScanPosition = scanPosition >= 0.0f
         ? scanPosition
-        : (reuseTemporaryCoordinates ? ArmActionConfig::TemporaryScan::M7_POSITION_TENTH_MM
-                                    : ArmActionConfig::DigitScan::M7_POSITION_TENTH_MM);
+        : (reuseStackingCoordinates ? ArmActionConfig::TemporaryScan::M7_POSITION_TENTH_MM
+                                    : travelDigitScan->m7Position);
     digitAreaPreparedOnArrival = false;
     digitAreaTravelState = DigitAreaTravelState::WaitingForReset;
     Serial.println("TRAVEL SCAN: queued after area reset");
@@ -1005,42 +1090,39 @@ void FinalTask_MoveStorageToSlot(uint8_t slotNumber)
     storageTrayAtVisionAngle = false;
 }
 
-void FinalTask_ClearCoarseCoordinates()
+void FinalTask_ClearPickBackCoordinates()
 {
-    firstCoarsePosesValid = false;
+    firstPickBackPosesValid = false;
 }
 
 bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
                                 const uint8_t targetDigits[3],
                                 bool pickBack,
                                 const Digit1PredictionConfig::Compensation &digit1Compensation,
-                                bool reuseTemporaryCoordinates,
+                                float sideM6Extension,
+                                bool reuseStackingCoordinates,
                                 float placePosition,
-                                const uint8_t targetColors[3],
-                                float scanPosition)
+                                float scanPosition,
+                                const uint8_t colors[3])
 {
-    // 保留既有调用接口；第二轮暂存只使用2号环圆心，不按颜色分别识别。
-    (void)targetColors;
     if (!finalArmInitialized || sourceSlots == nullptr || targetDigits == nullptr)
     {
         return false;
     }
 
-    // 两个位置分别取值；普通粗加工/第一批暂存继续使用原始默认位置。
-    const ArmActionConfig::GroundPlaceProfile &placeProfile = reuseTemporaryCoordinates
+    // 按地面放后取回、第一层放置、第二层叠放分别使用原有动作标定。
+    const ArmActionConfig::GroundPlaceProfile &regularPlaceProfile = reuseStackingCoordinates
         ? ArmActionConfig::TemporaryStack::PROFILE
         : (pickBack ? ArmActionConfig::GroundPlace::PROFILE : ArmActionConfig::TemporaryPlace::PROFILE);
-    const float placeDepth = placePosition >= 0.0f
-                                 ? placePosition : placeProfile.position;
-    const float temporaryColorScanPosition = scanPosition >= 0.0f
+    const float stackingColorScanPosition = scanPosition >= 0.0f
                                  ? scanPosition : ArmActionConfig::TemporaryScan::M7_POSITION_TENTH_MM;
     const bool keepPreparedTemporaryPose =
         digitAreaTravelState == DigitAreaTravelState::Ready &&
-        travelReuseTemporaryCoordinates && reuseTemporaryCoordinates &&
-        firstTemporaryPosesValid &&
+        travelReuseStackingCoordinates && reuseStackingCoordinates &&
+        firstStackingPosesValid &&
         fabsf(baseAxis.position() -
-              firstTemporaryPoses[TEMPORARY_COUPLING_DIGIT].baseAngle) <= 0.5f &&
-        fabsf(verticalCommandPosition - temporaryColorScanPosition) <= 0.5f;
+              firstStackingPoses[STACKING_COUPLING_DIGIT].baseAngle) <= 0.5f &&
+        fabsf(verticalCommandPosition - stackingColorScanPosition) <= 0.5f;
     // 途中姿态只供本次区域的2号环圆心识别使用，重试恢复原安全动作。
     digitAreaTravelState = DigitAreaTravelState::None;
     if (digitAreaPreparedOnArrival)
@@ -1060,23 +1142,48 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
         moveStorageTrayToVisionAngle();
     }
     RecordedPutPose poses[4];
-    const bool secondCoarseRound = pickBack && firstCoarsePosesValid;
-    if (reuseTemporaryCoordinates)
+    const bool secondPickBackRound = pickBack && firstPickBackPosesValid;
+#ifdef ROBOT_GRID_CHASSIS
+    uint8_t blackDigit = 0;
+    RecordedPutPose blackDigitPose;
+    if (!reuseStackingCoordinates && colors != nullptr)
     {
-        if (!firstTemporaryPosesValid)
+        for (uint8_t i = 0; i < Config::STORAGE_SLOT_COUNT; ++i)
         {
-            Serial.println("TEMP ERROR: first coordinates are not available");
+            if (colors[i] == Black)
+            {
+                blackDigit = constrain(targetDigits[i], 1, 3);
+                break;
+            }
+        }
+    }
+#endif
+    if (reuseStackingCoordinates)
+    {
+        if (!firstStackingPosesValid)
+        {
+            Serial.println("TEMP ERROR: first-layer coordinates are not available");
             return false;
         }
         // 只在第一轮2号环坐标附近识别物料圆心，不再逐件识别1/2/3号环。
         // 将新旧2号环的平面X/Y偏移应用到第一轮全部坐标；单点只补偿平移。
-        RecordedPutPose secondDigit2 = firstTemporaryPoses[TEMPORARY_COUPLING_DIGIT];
+        RecordedPutPose secondDigit2 = firstStackingPoses[STACKING_COUPLING_DIGIT];
         temporaryColorReceiver.initialize();
-        Serial.println("TEMP BATCH 2: align ring 2 center only, couple first-round poses");
+        Serial.println("STACKING BATCH 2: align ring 2 center only, couple first-round poses");
         if (!alignTemporaryMaterialCenter(secondDigit2,
-                                          temporaryColorScanPosition,
-                                          keepPreparedTemporaryPose) ||
-            !coupleSecondRoundPoses(firstTemporaryPoses, secondDigit2, poses))
+                                          stackingColorScanPosition,
+                                          keepPreparedTemporaryPose))
+        {
+            resetArmToHighZero();
+            return false;
+        }
+        // 用本轮新识别的2号环圆心校准整组坐标，第一层保存的是实际放置点。
+        secondDigit2.horizontalPosition = std::clamp(
+            secondDigit2.horizontalPosition +
+                firstLayerAnchorYOffsetTenthMm +
+                firstLayerAnchorM6ExtensionTenthMm,
+            Config::HORIZONTAL_MIN_POSITION, Config::HORIZONTAL_MAX_POSITION);
+        if (!coupleSecondRoundPoses(firstStackingPoses, secondDigit2, poses))
         {
             resetArmToHighZero();
             return false;
@@ -1084,33 +1191,71 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
     }
     else
     {
+        const DigitScanProfile *scan = &DEFAULT_DIGIT_SCAN;
+#ifdef ROBOT_GRID_CHASSIS
+        // 数字中心是整批共用的几何坐标。带黑色的批次按黑色测试的姿态识别。
+        if (blackDigit != 0) scan = &BLACK_DIGIT_SCAN;
+#endif
         ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
-            ArmActionConfig::DigitScan::MOTION);
+            scan->motion);
         digitReceiver.initialize();
-        // 只在识别数字期间张到-90度，减少夹爪对相机视野的遮挡。
-        openGripperForDigitScan();
-        setCameraFillLight(true);
+#ifdef ROBOT_GRID_CHASSIS
+        if (blackDigit != 0)
+        {
+            const auto &open = BlackDigitScan::OPEN;
+            gripper.setAngle(open.angle, open.timeMs, open.powerMw);
+            delay(BlackDigitScan::OPEN_SETTLE_MS);
+            setCameraFillLight(true, BlackDigitScan::FILL_LIGHT_SETTLE_MS);
+        }
+        else
+#endif
+        {
+            openGripperForDigitScan();
+            setCameraFillLight(true);
+        }
         bool digitsLocated = false;
-        if (secondCoarseRound)
+        if (secondPickBackRound)
         {
             // 第二轮只识别数字2作为锚点，将第一轮三个数字的平面坐标
             // 按数字2的X/Y偏移整体平移，再换算回M5角度和M6伸长量。
             // 单个锚点只补偿平移，作业航向仍由底盘到达时的IMU校准保证。
-            Serial.println("COARSE BATCH 2: locate digit 2 only, couple first-round poses");
+            Serial.println("PICK BACK BATCH 2: locate digit 2 only, couple first-round poses");
             RecordedPutPose secondDigit2;
-            digitsLocated = locateDigit2Pose(secondDigit2) &&
-                coupleSecondRoundPoses(firstCoarsePoses, secondDigit2, poses);
+            if (locateDigit2Pose(secondDigit2, *scan))
+            {
+#ifdef ROBOT_GRID_CHASSIS
+                const auto secondDigit2Center = secondDigit2;
+#endif
+                compensateDigitResultY(secondDigit2);
+                digitsLocated = coupleSecondRoundPoses(firstPickBackPoses, secondDigit2, poses);
+#ifdef ROBOT_GRID_CHASSIS
+                if (digitsLocated && blackDigit != 0)
+                {
+                    digitsLocated = coupleBlackPickBackPose(secondDigit2Center, blackDigit, blackDigitPose);
+                }
+#endif
+            }
         }
         else
         {
-            const float sideM6Extension = pickBack
-                                              ? Config::COARSE_SIDE_M6_EXTENSION
-                                              : Config::TEMPORARY_SIDE_M6_EXTENSION;
-            Serial.print(pickBack
-                             ? "COARSE DIGIT SEARCH: M6 side extension(0.1mm)="
-                             : "TEMP DIGIT SEARCH: M6 side extension(0.1mm)=");
-            Serial.println(sideM6Extension);
-            digitsLocated = locateAllDigitPoses(poses, sideM6Extension, digit1Compensation);
+            const float extension = sideM6Extension >= 0.0f
+                ? sideM6Extension
+                : (pickBack ? Config::COARSE_SIDE_M6_EXTENSION : Config::TEMPORARY_SIDE_M6_EXTENSION);
+            Serial.print("DIGIT SEARCH: M6 side extension(0.1mm)=");
+            Serial.println(extension);
+            digitsLocated = locateDigitCenters(poses, extension, *scan);
+#ifdef ROBOT_GRID_CHASSIS
+            if (digitsLocated && pickBack)
+            {
+                std::copy_n(poses, 4, firstPickBackDigitCenters);
+                firstPickBackDigit1Compensation = digit1Compensation;
+            }
+            if (digitsLocated && blackDigit != 0)
+            {
+                digitsLocated = resolveBlackDigitPose(poses, blackDigit, digit1Compensation, blackDigitPose);
+            }
+#endif
+            digitsLocated = digitsLocated && completeDigitPoses(poses, digit1Compensation);
         }
         // 补光灯只服务于数字识别；无论成功或超时，识别结束后都必须关闭。
         setCameraFillLight(false);
@@ -1119,69 +1264,112 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
             resetArmToHighZero();
             return false;
         }
+    }
 
-        // 不取回物料表示第一次暂存区作业，保存三个数字的机械臂坐标。
-        if (!pickBack)
+    const bool recordFirstLayer = !pickBack && !reuseStackingCoordinates;
+    if (recordFirstLayer)
+    {
+        firstLayerAnchorM6ExtensionTenthMm = DIGIT_PLACE_M6_EXTRA_EXTENSION_TENTH_MM;
+        firstLayerAnchorYOffsetTenthMm = STACKING_Y_OFFSET_TENTH_MM;
+        for (uint8_t digit = 1; digit <= 3; ++digit)
         {
-            for (uint8_t digit = 1; digit <= 3; ++digit)
-            {
-                firstTemporaryPoses[digit] = poses[digit];
-                // 保存实际第一层放置的平面目标，包含该动作独立的校准偏移。
-                // 第二轮只识别2号环时，另外两件仍须按实际第一层布局耦合。
-                firstTemporaryPoses[digit].baseAngle = std::clamp(
-                    poses[digit].baseAngle + placeProfile.m5Offsets[digit - 1],
-                    Config::BASE_MIN_ANGLE, Config::BASE_MAX_ANGLE);
-                firstTemporaryPoses[digit].horizontalPosition = std::clamp(
-                    poses[digit].horizontalPosition + placeProfile.m6Offsets[digit - 1],
-                    Config::HORIZONTAL_MIN_POSITION, Config::HORIZONTAL_MAX_POSITION);
-            }
-            firstTemporaryPosesValid = true;
-            Serial.println("TEMP BATCH 1: digit coordinates saved");
+            firstStackingPoses[digit] =
+                digitPlacementPose(poses[digit], regularPlaceProfile, firstLayerAnchorM6ExtensionTenthMm);
         }
     }
 
-    // 第二批暂存识别后直接进入取盘；取盘函数会先升高M7并收回M6。
-    if (!reuseTemporaryCoordinates)
+    // 第二批最终放料识别后直接进入取盘；取盘函数会先升高M7并收回M6。
+    if (!reuseStackingCoordinates)
     {
         resetArmToHighZero();
     }
-    for (uint8_t i = 0; i < 3; ++i)
+    RecordedPutPose pickupPoses[Config::STORAGE_SLOT_COUNT]{};
+    for (uint8_t i = 0; i < Config::STORAGE_SLOT_COUNT; ++i)
     {
         const uint8_t slot = constrain(sourceSlots[i], 1, 3);
         const uint8_t digit = constrain(targetDigits[i], 1, 3);
-        takeMaterialFromStorageContinuous(slot);
+        const bool black = colors != nullptr && colors[i] == Black;
+        const auto &placeProfile = black
+            ? (reuseStackingCoordinates ? BLACK_STACK_PLACE : BLACK_GROUND_PLACE)
+            : regularPlaceProfile;
+        const float placeDepth = !black && placePosition >= 0.0f ? placePosition : placeProfile.position;
+        const float extraM6 = black ? BLACK_M6_EXTRA_EXTENSION_TENTH_MM
+                                    : DIGIT_PLACE_M6_EXTRA_EXTENSION_TENTH_MM;
+        const auto &visionPose =
+#ifdef ROBOT_GRID_CHASSIS
+            black && !reuseStackingCoordinates ? blackDigitPose :
+#endif
+            poses[digit];
+        const auto placement = digitPlacementPose(visionPose, placeProfile,
+                                                  reuseStackingCoordinates ? 0.0f : extraM6);
+        takeMaterialFromStorageContinuous(slot, black);
         storageTrayAtVisionAngle = false;
-        placeMaterialAtDepth(poses[digit], placeDepth, placeProfile);
+        placeMaterialAtDepth(placement, placeDepth, placeProfile);
+        if (pickBack)
+        {
+            if (black)
+            {
+                // 黑色取回以本件实际落点为基准，再叠加专用夹取偏移。
+                pickupPoses[i] = placement;
+            }
+            else
+            {
+                // 普通物料沿用原有夹取标定，跟随数字放置补偿的实际位移。
+                const auto originalPlacement = digitPlacementPose(poses[digit], placeProfile, 0.0f);
+                pickupPoses[i] = poses[digit];
+                pickupPoses[i].horizontalPosition +=
+                    placement.horizontalPosition - originalPlacement.horizontalPosition;
+            }
+        }
+        if (recordFirstLayer)
+        {
+            firstStackingPoses[digit] = placement;
+            if (digit == STACKING_COUPLING_DIGIT)
+            {
+                firstLayerAnchorM6ExtensionTenthMm = extraM6;
+#ifdef ROBOT_GRID_CHASSIS
+                if (black) firstLayerAnchorYOffsetTenthMm = BLACK_DIGIT_Y_OFFSET_TENTH_MM;
+#endif
+            }
+        }
+    }
+
+    if (recordFirstLayer)
+    {
+        // 第二轮以第一层实际放置点耦合，包含本次放置的全部偏移和限位。
+        firstStackingPosesValid = true;
+        Serial.println("STACKING BATCH 1: placement coordinates saved");
     }
 
     if (pickBack)
     {
-        // 粗加工区必须按放置顺序取回：第1件先取、第2件次之、第3件最后取。
+        // 按放置顺序取回：第1件先取、第2件次之、第3件最后取。
         // 每件从地面夹起后不回M5零位；placeMaterialBackIntoStorage()
         // 会先升高M7并收回M6，确认安全姿态后才转动ID5储料盘和M5。
         for (uint8_t i = 0; i < Config::STORAGE_SLOT_COUNT; ++i)
         {
             const uint8_t slot = constrain(sourceSlots[i], 1, 3);
             const uint8_t digit = constrain(targetDigits[i], 1, 3);
-            Serial.print("COARSE PICK BACK ORDER: item/digit/slot=");
+            Serial.print("PICK BACK ORDER: item/digit/slot=");
             Serial.print(i + 1);
             Serial.print('/');
             Serial.print(digit);
             Serial.print('/');
             Serial.println(slot);
-            takeMaterialFromRecordedDigit(poses[digit]);
-            placeMaterialBackIntoStorage(slot);
+            const bool black = colors != nullptr && colors[i] == Black;
+            takeMaterialFromRecordedDigit(pickupPoses[i], black);
+            placeMaterialBackIntoStorage(slot, black);
         }
     }
 
-    if (pickBack && !secondCoarseRound)
+    if (pickBack && !secondPickBackRound)
     {
         for (uint8_t digit = 1; digit <= 3; ++digit)
         {
-            firstCoarsePoses[digit] = poses[digit];
+            firstPickBackPoses[digit] = poses[digit];
         }
-        firstCoarsePosesValid = true;
-        Serial.println("COARSE BATCH 1: digit coordinates saved for batch 2 coupling");
+        firstPickBackPosesValid = true;
+        Serial.println("PICK BACK BATCH 1: digit coordinates saved for batch 2 coupling");
     }
 
     // 第3件完成后保持储料盘末位；RobotApp确认离开功能区时，

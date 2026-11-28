@@ -156,7 +156,8 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
     // 消耗本次途中准备标志；三件物料均由同一高位识别流程处理。
     rawPickupTravelState = RawPickupTravelState::None;
 
-    if (secondRoundArrival)
+    const bool useSecondRoundEntryAngle = secondRoundArrival && colors[0] != Black;
+    if (useSecondRoundEntryAngle)
     {
         ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
             ArmActionConfig::RawPick::MOTION);
@@ -169,7 +170,7 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
                          ArmActionConfig::RawPick::SECOND_ROUND_ENTRY_OPEN_POWER_MW);
     }
 
-    // 每一批原料重新建立首件固定坐标；黄色、蓝色、绿色均可作为固定坐标基准。
+    // 每一批原料重新建立首件固定坐标，任一有效物料颜色都可作为基准。
     if (!moveRawChassisAssistTo(0.0f)) return false;
     pickupReferenceValid = false;
     pickupReferenceBaseAngle = 0.0f;
@@ -191,7 +192,7 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
         Serial.print(color);
         Serial.print('/');
         Serial.println(slot);
-        const bool keepArrivalGripperAngle = secondRoundArrival && i == 0;
+        const bool keepArrivalGripperAngle = useSecondRoundEntryAngle && i == 0;
         if (!pickRecognizedMaterial(color, slot, keepArrivalGripperAngle))
         {
             passed = false;

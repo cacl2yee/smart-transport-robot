@@ -101,9 +101,12 @@ static_assert(rotateExactlyOnceAfterPick(), "Each completed pickup advances once
 constexpr bool paletteInference()
 {
     Memory memory;
-    const uint8_t secondBatch[] = {6, 1, 5};
+    const uint8_t secondBatch[] = {LightBlue, Red, Black};
     memory.reset(secondBatch); memory.fixReference(1, 0, 30);
-    if (!confirm(memory, 5, 100) || !positions(memory.snapshot(), 1, 5, 6)) return false;
+    if (confirm(memory, 5, 100) || !confirm(memory, 0x58, 200) ||
+        !positions(memory.snapshot(), Red, Black, LightBlue)) return false;
+    if (!memory.markPicked(0x58, 1) || memory.snapshot().previous.color != 0x58 ||
+        memory.snapshot().previous.storageSlot != 1) return false;
     const uint8_t repeatedColors[] = {2, 2, 3};
     memory.reset(repeatedColors); memory.fixReference(2, 0, 30);
     confirm(memory, 3, 200);

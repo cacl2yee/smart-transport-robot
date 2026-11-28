@@ -31,7 +31,9 @@ constexpr bool workMovementsClear(const GridChassisTest::Map &map,
 constexpr bool planMission(const GridChassisTest::Map &map, const GridChassisTest::RouteGrid &grid,
                            GridChassisTest::Mission &mission)
 {
-    return workMovementsClear(map, grid.layout) && GridChassisTest::planMission(map, grid, mission, SECOND_RAW_LEG, true,
-                                                                  QR_APPROACH_LATERAL_TRIM_MM);
+    // 粗加工区和原料区的作业朝向相反，返回原料区也使用常规网格规划。
+    return workMovementsClear(map, grid.layout) &&
+           GridChassisTest::planMission(map, grid, mission, GridChassisTest::LEG_COUNT,
+                                        true, QR_APPROACH_LATERAL_TRIM_MM);
 }
 }

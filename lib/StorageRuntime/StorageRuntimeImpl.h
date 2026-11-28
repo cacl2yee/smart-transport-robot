@@ -13,7 +13,7 @@ namespace Config
 {
 // -------------------- 直接复制自ArmTest的放料参数 --------------------
 constexpr int GRIPPER_OPEN_ANGLE = -30;
-constexpr int GRIPPER_CLOSE_ANGLE = -10;
+constexpr int GRIPPER_CLOSE_ANGLE = -14;
 constexpr int GRIPPER_OPEN_MAX_ANGLE = -80;
 constexpr int STORAGE_RELEASE_ANGLE =
     ArmActionConfig::StoragePlaceTest::GRIPPER_RELEASE_ANGLE_DEG;
@@ -470,7 +470,7 @@ bool initializeHardware()
     storageServo.setRawAngle(Config::STORAGE_INITIAL_ANGLE);
     delay(Config::STORAGE_SETTLE_MS);
 #ifdef PICK_STORAGE_TEST
-#ifndef FINAL_TASK_EMBEDDED
+#if !defined(FINAL_TASK_EMBEDDED) && !defined(BLACK_DIGIT2_TEST)
     openPickGripper();
 #endif
 #else

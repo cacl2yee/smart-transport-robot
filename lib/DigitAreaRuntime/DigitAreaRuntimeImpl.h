@@ -1,6 +1,9 @@
 // PutTest reuses the verified PickStorageTest hardware configuration and motion helpers.
 #include "VisionConfig.h"
 #include "Digit1PredictionConfig.h"
+#if defined(BLACK_DIGIT2_TEST) || defined(ROBOT_GRID_CHASSIS)
+#include "BlackDigit2TestConfig.h"
+#endif
 #define PICK_STORAGE_TEST
 #define setup storageTestSetup
 #define loop storageTestLoop
@@ -10,10 +13,14 @@
 
 namespace Config
 {
+#ifdef BLACK_DIGIT2_TEST
+namespace DigitScan = BlackDigit2TestConfig::Scan;
+constexpr float DIGIT_RESULT_CAMERA_Y_OFFSET_MM = DigitScan::RESULT_CAMERA_Y_OFFSET_MM;
+#else
+namespace DigitScan = ArmActionConfig::DigitScan;
+constexpr float DIGIT_RESULT_CAMERA_Y_OFFSET_MM = VisionConfig::DIGIT_RESULT_CAMERA_Y_OFFSET_MM;
+#endif
 // -------------------- PutTest实机调试参数 --------------------
-// 视觉调整幅度：数值越大，单次M5旋转和M6伸缩越多。
-constexpr float PUT_VISION_X_GAIN = ArmActionConfig::DigitScan::VISION_X_GAIN; // [实机必调] M5视觉补偿增益
-constexpr float PUT_VISION_Y_GAIN = ArmActionConfig::DigitScan::VISION_Y_GAIN; // [实机必调] M6视觉补偿增益
 
 // 以数字2中心坐标为基准搜索数字3；数字1由数字2、3的中心坐标预测。
 constexpr float PUT_DIGIT3_M5_OFFSET = ArmActionConfig::DigitScan::DIGIT3_M5_OFFSET_TENTH_DEG; // [实机必调] -450=-45度
@@ -27,17 +34,11 @@ constexpr float TEMPORARY_SIDE_M6_EXTENSION = ArmActionConfig::DigitScan::TEMPOR
 
 constexpr uint8_t PUT_CAMERA_RX_PIN = PE7;
 constexpr uint8_t PUT_CAMERA_TX_PIN = PE8;
-constexpr float PUT_LOWEST_POSITION = ArmActionConfig::DigitScan::M7_POSITION_TENTH_MM; // [实机必调] ID7数字扫描位置，单位0.1 mm
-constexpr float PUT_PLACE_POSITION = ArmActionConfig::GroundPlace::M7_POSITION_TENTH_MM; // 仅地面放置，不再与识别或夹取深度耦合
-constexpr float PUT_HORIZONTAL_INITIAL_POSITION = ArmActionConfig::DigitScan::M6_INITIAL_POSITION_TENTH_MM; // [实机必调] 数字2识别前ID6预伸，100=10 mm
-constexpr uint32_t PUT_DIGIT2_M6_PRE_EXTEND_WAIT_MS = ArmActionConfig::DigitScan::M6_PRE_EXTEND_WAIT_MS; // [实机必调] 预伸命令后的额外停稳时间
-constexpr float PUT_CENTER_TOLERANCE_PX = ArmActionConfig::DigitScan::CENTER_TOLERANCE_PX; // [实机必调] 数字中心允许误差，单位px
-constexpr uint8_t PUT_STABLE_FRAME_COUNT = ArmActionConfig::DigitScan::STABLE_FRAME_COUNT; // 连续满足中心误差的帧数
-constexpr uint32_t PUT_DIGIT_TIMEOUT_MS = ArmActionConfig::DigitScan::ALIGN_TIMEOUT_MS;
-constexpr uint32_t PUT_VISION_SETTLE_MS = ArmActionConfig::DigitScan::VISION_SETTLE_MS;
-constexpr uint32_t PUT_PLACE_EXTRA_WAIT_MS = ArmActionConfig::GroundPlace::EXTRA_M7_TRAVEL_WAIT_MS; // [实机必调] ID7长距离下降后的额外等待
-constexpr uint32_t PUT_PLACE_SETTLE_MS = ArmActionConfig::GroundPlace::BEFORE_RELEASE_MS; // [实机必调] 到达地面取放高度后、夹爪动作前稳定0.2s
-constexpr uint32_t PUT_RELEASE_SETTLE_MS = ArmActionConfig::GroundPlace::AFTER_RELEASE_MS;
+constexpr float PUT_LOWEST_POSITION = DigitScan::M7_POSITION_TENTH_MM;
+constexpr float PUT_HORIZONTAL_INITIAL_POSITION = DigitScan::M6_INITIAL_POSITION_TENTH_MM;
+constexpr float PUT_CENTER_TOLERANCE_PX = DigitScan::CENTER_TOLERANCE_PX;
+constexpr uint8_t PUT_STABLE_FRAME_COUNT = DigitScan::STABLE_FRAME_COUNT;
+constexpr uint32_t PUT_DIGIT_TIMEOUT_MS = DigitScan::ALIGN_TIMEOUT_MS;
 
 // -------------------- 粗加工区/暂存区从地面夹取：夹爪独立等待参数 --------------------
 // [实机必调] 单位：ms。默认值复制当前时序，修改后不影响地面放料或储料盘取放。
@@ -46,11 +47,8 @@ constexpr uint32_t GROUND_PICK_BEFORE_GRIPPER_CLOSE_MS = ArmActionConfig::Ground
 constexpr uint32_t GROUND_PICK_AFTER_GRIPPER_CLOSE_MS = ArmActionConfig::GroundPick::AFTER_GRIPPER_CLOSE_MS; // 闭爪后、M7抬升前等待
 
 // -------------------- PutTest / 最终数字区的M7速度与加速度 --------------------
-constexpr uint16_t M7_DIGIT_SCAN_VELOCITY = ArmActionConfig::DigitScan::M7_DOWN_VELOCITY; // [实机必调] 下降到数字/颜色识别高度
-constexpr uint16_t M7_DIGIT_SCAN_ACCELERATION = ArmActionConfig::DigitScan::M7_DOWN_ACCELERATION;
-constexpr uint16_t M7_GROUND_PLACE_VELOCITY = ArmActionConfig::GroundPlace::M7_DOWN_VELOCITY; // [实机必调] 下降到地面放料高度
-// 夹持物料下降到地面放料时降低加速度；比当前地面夹取加速度少200。
-constexpr uint16_t M7_GROUND_PLACE_ACCELERATION = ArmActionConfig::GroundPlace::M7_DOWN_ACCELERATION;
+constexpr uint16_t M7_DIGIT_SCAN_VELOCITY = DigitScan::M7_DOWN_VELOCITY;
+constexpr uint16_t M7_DIGIT_SCAN_ACCELERATION = DigitScan::M7_DOWN_ACCELERATION;
 constexpr uint16_t M7_GROUND_PICK_VELOCITY = ArmActionConfig::GroundPick::M7_DOWN_VELOCITY; // [实机必调] 下降到地面夹取高度
 constexpr uint16_t M7_GROUND_PICK_ACCELERATION = ArmActionConfig::GroundPick::M7_DOWN_ACCELERATION;
 constexpr uint16_t M7_SELF_TEST_VELOCITY = 10000; // [实机必调] PutTest自检下降
@@ -61,8 +59,7 @@ constexpr float PUT_SELF_TEST_M5_ANGLE = 50.0f; // [实机必调] M5转动量，
 constexpr float PUT_SELF_TEST_M6_POSITION = 40.0f; // [实机必调] ID6伸出量，30=3 mm
 constexpr float PUT_SELF_TEST_M7_POSITION = 100.0f; // [实机必调] ID7下降量，100=10 mm
 
-constexpr int8_t PUT_BASE_DIRECTION_SIGN = ArmActionConfig::DigitScan::BASE_DIRECTION_SIGN; // X越调越偏时改为-1
-constexpr int8_t PUT_HORIZONTAL_DIRECTION_SIGN = ArmActionConfig::DigitScan::HORIZONTAL_DIRECTION_SIGN; // Y越调越偏时改为1
+constexpr int8_t PUT_HORIZONTAL_DIRECTION_SIGN = DigitScan::HORIZONTAL_DIRECTION_SIGN; // Y越调越偏时改为1
 
 constexpr float PUT_CAMERA_INITIAL_SCALE_MM = 262.0f;
 constexpr float PUT_CAMERA_ZERO_SCALE_MM = 20.0f;
@@ -74,6 +71,54 @@ constexpr float PUT_ARM_ZERO_LENGTH = 1206.96826f; // M5轴到相机/夹爪中�
 
 namespace
 {
+struct DigitScanProfile
+{
+    const ArmActionConfig::Motion &motion;
+    float initialM6Position;
+    uint32_t preExtendWaitMs;
+    float m7Position;
+    uint16_t m7Velocity;
+    uint16_t m7Acceleration;
+    float visionXGain;
+    float visionYGain;
+    int8_t baseDirectionSign;
+    int8_t horizontalDirectionSign;
+    float centerTolerancePx;
+    uint8_t stableFrameCount;
+    uint32_t alignTimeoutMs;
+    uint32_t visionSettleMs;
+    uint32_t m6SearchIntervalMs;
+    float m6SearchStep;
+};
+
+#if defined(BLACK_DIGIT2_TEST) || defined(ROBOT_GRID_CHASSIS)
+namespace BlackDigitScan = BlackDigit2TestConfig::Scan;
+constexpr DigitScanProfile BLACK_DIGIT_SCAN = {
+    BlackDigitScan::MOTION, BlackDigitScan::M6_INITIAL_POSITION_TENTH_MM,
+    BlackDigitScan::M6_PRE_EXTEND_WAIT_MS, BlackDigitScan::M7_POSITION_TENTH_MM,
+    BlackDigitScan::M7_DOWN_VELOCITY, BlackDigitScan::M7_DOWN_ACCELERATION,
+    BlackDigitScan::VISION_X_GAIN, BlackDigitScan::VISION_Y_GAIN,
+    BlackDigitScan::BASE_DIRECTION_SIGN, BlackDigitScan::HORIZONTAL_DIRECTION_SIGN,
+    BlackDigitScan::CENTER_TOLERANCE_PX, BlackDigitScan::STABLE_FRAME_COUNT,
+    BlackDigitScan::ALIGN_TIMEOUT_MS, BlackDigitScan::VISION_SETTLE_MS,
+    BlackDigitScan::M6_SEARCH_INTERVAL_MS, BlackDigitScan::M6_SEARCH_STEP_TENTH_MM};
+#endif
+
+#ifdef BLACK_DIGIT2_TEST
+constexpr const DigitScanProfile &DEFAULT_DIGIT_SCAN = BLACK_DIGIT_SCAN;
+#else
+namespace RegularDigitScan = ArmActionConfig::DigitScan;
+constexpr DigitScanProfile DEFAULT_DIGIT_SCAN = {
+    RegularDigitScan::MOTION, RegularDigitScan::M6_INITIAL_POSITION_TENTH_MM,
+    RegularDigitScan::M6_PRE_EXTEND_WAIT_MS, RegularDigitScan::M7_POSITION_TENTH_MM,
+    RegularDigitScan::M7_DOWN_VELOCITY, RegularDigitScan::M7_DOWN_ACCELERATION,
+    RegularDigitScan::VISION_X_GAIN, RegularDigitScan::VISION_Y_GAIN,
+    RegularDigitScan::BASE_DIRECTION_SIGN, RegularDigitScan::HORIZONTAL_DIRECTION_SIGN,
+    RegularDigitScan::CENTER_TOLERANCE_PX, RegularDigitScan::STABLE_FRAME_COUNT,
+    RegularDigitScan::ALIGN_TIMEOUT_MS, RegularDigitScan::VISION_SETTLE_MS,
+    VisionConfig::DIGIT_SEARCH_M6_INTERVAL_MS, VisionConfig::DIGIT_SEARCH_M6_STEP_TENTH_MM};
+#endif
+
 HardwareSerial putCameraSerial(Config::PUT_CAMERA_RX_PIN,
                                Config::PUT_CAMERA_TX_PIN);
 
@@ -152,6 +197,40 @@ struct RecordedPutPose
     uint8_t digit = 0;
 };
 
+constexpr float DIGIT_PLACE_M6_EXTRA_EXTENSION_TENTH_MM =
+    VisionConfig::DIGIT_PLACE_M6_EXTRA_EXTENSION_MM * 10.0f;
+
+constexpr float cameraResultYOffsetTenthMm(int8_t horizontalDirectionSign)
+{
+    // 相机Y的补偿是实际毫米量，直接按轴方向换算。
+    return Config::DIGIT_RESULT_CAMERA_Y_OFFSET_MM * 10.0f * horizontalDirectionSign;
+}
+
+constexpr float DEFAULT_DIGIT_Y_OFFSET_TENTH_MM =
+    cameraResultYOffsetTenthMm(Config::PUT_HORIZONTAL_DIRECTION_SIGN);
+
+void compensateDigitResultY(RecordedPutPose &pose,
+                            float yOffsetTenthMm = DEFAULT_DIGIT_Y_OFFSET_TENTH_MM)
+{
+    pose.horizontalPosition = std::clamp(
+        pose.horizontalPosition + yOffsetTenthMm,
+        Config::HORIZONTAL_MIN_POSITION, Config::HORIZONTAL_MAX_POSITION);
+}
+
+RecordedPutPose digitPlacementPose(const RecordedPutPose &visionPose,
+                                  const ArmActionConfig::GroundPlaceProfile &profile,
+                                  float extraM6ExtensionTenthMm)
+{
+    const uint8_t targetIndex = constrain(visionPose.digit, 1, 3) - 1;
+    auto target = visionPose;
+    target.baseAngle = std::clamp(visionPose.baseAngle + profile.m5Offsets[targetIndex],
+                                  Config::BASE_MIN_ANGLE, Config::BASE_MAX_ANGLE);
+    target.horizontalPosition = std::clamp(
+        visionPose.horizontalPosition + profile.m6Offsets[targetIndex] + extraM6ExtensionTenthMm,
+        Config::HORIZONTAL_MIN_POSITION, Config::HORIZONTAL_MAX_POSITION);
+    return target;
+}
+
 float putVisionScaleMmPerPixel()
 {
     const float currentHeightMm = verticalCommandPosition / 10.0f;
@@ -165,15 +244,13 @@ float putVisionScaleMmPerPixel()
            Config::PUT_CAMERA_IMAGE_HEIGHT_PX;
 }
 
-void applyDigitCorrection(const DigitFrame &frame)
+void applyDigitCorrection(const DigitFrame &frame, const DigitScanProfile &scan = DEFAULT_DIGIT_SCAN)
 {
     const float scale = putVisionScaleMmPerPixel();
     const float tangentialCorrection =
-        frame.dx * scale * 10.0f * Config::PUT_VISION_X_GAIN *
-        Config::PUT_BASE_DIRECTION_SIGN;
+        frame.dx * scale * 10.0f * scan.visionXGain * scan.baseDirectionSign;
     const float radialCorrection =
-        frame.dy * scale * 10.0f * Config::PUT_VISION_Y_GAIN *
-        Config::PUT_HORIZONTAL_DIRECTION_SIGN;
+        frame.dy * scale * 10.0f * scan.visionYGain * scan.horizontalDirectionSign;
     const float horizontalTarget = std::clamp(
         horizontalCommandPosition + radialCorrection,
         Config::HORIZONTAL_MIN_POSITION,
@@ -193,23 +270,24 @@ void applyDigitCorrection(const DigitFrame &frame)
 
     baseAxis.moveTo(baseAxis.position() + angleCorrection);
     moveHorizontal(horizontalTarget);
-    delay(phaseDelayMs(Config::PUT_VISION_SETTLE_MS));
+    delay(phaseDelayMs(scan.visionSettleMs));
 }
 
 // 数字搜索期间若连续1秒未识别到目标数字，M6每次相对移动5 mm：
 // 第一次向外伸出，下一次向内收回，之后持续交替。每次运动后重新计时，
 // 并清除运动期间积压的相机帧，避免使用运动前的旧坐标。
-void serviceDigitSearchM6(uint32_t &lastTargetDigitAt, bool &extendNext)
+bool serviceDigitSearchM6(uint32_t &lastTargetDigitAt, bool &extendNext,
+                          const DigitScanProfile &scan = DEFAULT_DIGIT_SCAN)
 {
     const uint32_t now = millis();
-    if (now - lastTargetDigitAt < VisionConfig::DIGIT_SEARCH_M6_INTERVAL_MS)
+    if (now - lastTargetDigitAt < scan.m6SearchIntervalMs)
     {
-        return;
+        return false;
     }
 
     const float direction = extendNext ? 1.0f : -1.0f;
     const float requestedTarget = horizontalCommandPosition +
-                                  direction * VisionConfig::DIGIT_SEARCH_M6_STEP_TENTH_MM;
+                                  direction * scan.m6SearchStep;
     const float limitedTarget = std::clamp(
         requestedTarget,
         Config::HORIZONTAL_MIN_POSITION,
@@ -234,6 +312,7 @@ void serviceDigitSearchM6(uint32_t &lastTargetDigitAt, bool &extendNext)
     extendNext = !extendNext;
     lastTargetDigitAt = millis();
     digitReceiver.discard();
+    return true;
 }
 
 bool alignAndRecordDigit(RecordedPutPose &pose)
@@ -336,7 +415,7 @@ void recordCurrentPutPose(uint8_t digit, RecordedPutPose &pose,
 {
     pose.baseAngle = baseAxis.position();
     pose.horizontalPosition = horizontalCommandPosition;
-    pose.verticalPosition = Config::PUT_LOWEST_POSITION;
+    pose.verticalPosition = verticalCommandPosition;
     pose.digit = digit;
     Serial.print(reason);
     Serial.print(": digit/M5/M6/ID7=");
@@ -462,7 +541,8 @@ bool predictDigit1Pose(const RecordedPutPose &digit2,
     return true;
 }
 
-bool alignExpectedDigit(uint8_t expectedDigit, RecordedPutPose &pose)
+bool alignExpectedDigit(uint8_t expectedDigit, RecordedPutPose &pose,
+                        const DigitScanProfile &scan, bool allowTimeoutPose = true)
 {
     digitReceiver.discard();
     uint8_t stableFrames = 0;
@@ -473,10 +553,11 @@ bool alignExpectedDigit(uint8_t expectedDigit, RecordedPutPose &pose)
 
     Serial.print("SEARCH DIGIT ");
     Serial.println(expectedDigit);
-    while (millis() - startedAt < Config::PUT_DIGIT_TIMEOUT_MS)
+    while (millis() - startedAt < scan.alignTimeoutMs)
     {
         serviceLockedChassis();
-        serviceDigitSearchM6(lastTargetDigitAt, extendM6Next);
+        if (serviceDigitSearchM6(lastTargetDigitAt, extendM6Next, scan) && !allowTimeoutPose)
+            stableFrames = 0;
         DigitFrame frame;
         if (!digitReceiver.poll(frame))
         {
@@ -508,10 +589,10 @@ bool alignExpectedDigit(uint8_t expectedDigit, RecordedPutPose &pose)
 
         const float distance = std::sqrt(
             static_cast<float>(frame.dx * frame.dx + frame.dy * frame.dy));
-        if (distance <= Config::PUT_CENTER_TOLERANCE_PX)
+        if (distance <= scan.centerTolerancePx)
         {
             ++stableFrames;
-            if (stableFrames >= Config::PUT_STABLE_FRAME_COUNT)
+            if (stableFrames >= scan.stableFrameCount)
             {
                 recordCurrentPutPose(expectedDigit, pose, "PUT POSE RECORDED");
                 return true;
@@ -520,40 +601,39 @@ bool alignExpectedDigit(uint8_t expectedDigit, RecordedPutPose &pose)
         }
 
         stableFrames = 0;
-        applyDigitCorrection(frame);
+        applyDigitCorrection(frame, scan);
         digitReceiver.discard();
     }
 
-    if (expectedDigitSeen)
+    if (expectedDigitSeen && allowTimeoutPose)
     {
         recordCurrentPutPose(expectedDigit, pose,
                              "PUT ALIGN TIMEOUT: use current pose");
         return true;
     }
 
-    Serial.print("PUT ERROR: timeout without expected digit ");
+    Serial.print("PUT ERROR: timeout without confirmed digit ");
     Serial.println(expectedDigit);
     return false;
 }
 
-bool locateDigit2Pose(RecordedPutPose &digit2Pose)
+bool locateDigit2Pose(RecordedPutPose &digit2Pose, const DigitScanProfile &scan = DEFAULT_DIGIT_SCAN,
+                      bool allowTimeoutPose = true)
 {
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
-        ArmActionConfig::DigitScan::MOTION);
+        scan.motion);
     // 整车可能已在行驶中降好M7；独立测试仍在这里下降到数字扫描高度。
     Serial.print("DIGIT 2 SEARCH: extend ID6 first, target(0.1mm)=");
-    Serial.println(Config::PUT_HORIZONTAL_INITIAL_POSITION);
-    moveHorizontal(Config::PUT_HORIZONTAL_INITIAL_POSITION);
-    delay(phaseDelayMs(Config::PUT_DIGIT2_M6_PRE_EXTEND_WAIT_MS));
-    Serial.println("DIGIT 2 SEARCH: ID6 10mm pre-extension complete");
-    if (fabsf(verticalCommandPosition - Config::PUT_LOWEST_POSITION) > 0.5f)
+    Serial.println(scan.initialM6Position);
+    moveHorizontal(scan.initialM6Position);
+    delay(phaseDelayMs(scan.preExtendWaitMs));
+    Serial.println("DIGIT 2 SEARCH: ID6 pre-extension complete");
+    if (fabsf(verticalCommandPosition - scan.m7Position) > 0.5f)
     {
-        moveVertical(Config::PUT_LOWEST_POSITION,
-                     Config::M7_DIGIT_SCAN_VELOCITY,
-                     Config::M7_DIGIT_SCAN_ACCELERATION);
+        moveVertical(scan.m7Position, scan.m7Velocity, scan.m7Acceleration);
     }
 
-    if (!alignExpectedDigit(2, digit2Pose))
+    if (!alignExpectedDigit(2, digit2Pose, scan, allowTimeoutPose))
     {
         return false;
     }
@@ -564,14 +644,12 @@ bool locateDigit2Pose(RecordedPutPose &digit2Pose)
     return true;
 }
 
-bool locateAllDigitPoses(
-    RecordedPutPose poses[4],
-    float sideM6Extension,
-    const Digit1PredictionConfig::Compensation &compensation)
+bool locateDigitCenters(RecordedPutPose poses[4], float sideM6Extension,
+                        const DigitScanProfile &scan)
 {
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
-        ArmActionConfig::DigitScan::MOTION);
-    if (!locateDigit2Pose(poses[2]))
+        scan.motion);
+    if (!locateDigit2Pose(poses[2], scan))
     {
         return false;
     }
@@ -590,14 +668,22 @@ bool locateAllDigitPoses(
     // 悬臂姿态突变；随后仍由数字3视觉闭环完成最终校准。
     moveHorizontal(sideHorizontalTarget);
     baseAxis.moveTo(digit2Base + Config::PUT_DIGIT3_M5_OFFSET);
-    if (!alignExpectedDigit(3, poses[3]))
+    if (!alignExpectedDigit(3, poses[3], scan))
     {
         return false;
     }
     moveHorizontal(Config::HORIZONTAL_RESET_POSITION);
     baseAxis.moveTo(0.0f);
+    return true;
+}
 
-    // 数字1不再进行相机识别、短时确认或微调；放置和夹回直接使用预测姿态。
+bool completeDigitPoses(RecordedPutPose poses[4],
+                        const Digit1PredictionConfig::Compensation &compensation,
+                        float yOffsetTenthMm = DEFAULT_DIGIT_Y_OFFSET_TENTH_MM)
+{
+    // 2、3的相机结果在识别结束后修正，数字1用修正后的两点进行预测。
+    compensateDigitResultY(poses[2], yOffsetTenthMm);
+    compensateDigitResultY(poses[3], yOffsetTenthMm);
     if (!predictDigit1Pose(poses[2], poses[3], poses[1], compensation))
     {
         return false;
@@ -631,6 +717,27 @@ void resetArmToHighZero()
     {
         baseAxis.moveTo(0.0f);
     }
+}
+
+void takeConfiguredStorageMaterial(const ArmActionConfig::TrayPickupProfile &profile)
+{
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient, *profile.motion);
+    prepareArmForSafeRotation();
+    const auto &grip = profile.gripper;
+    gripper.setAngle(grip.open.angle, phaseDelayMs(grip.open.timeMs), grip.open.powerMw);
+    delay(phaseDelayMs(grip.openSettleMs));
+
+    storageServo.setSpeed(profile.traySpeed);
+    storageServo.setRawAngle(profile.trayAngle);
+    storageServo.wait();
+    baseAxis.moveTo(profile.m5Angle);
+    moveVertical(profile.m7Depth, profile.downVelocity, profile.downAcceleration);
+    moveHorizontal(profile.m6Position);
+    delay(grip.beforeCloseMs);
+    gripper.setAngle(grip.close.angle, phaseDelayMs(grip.close.timeMs), grip.close.powerMw);
+    delay(phaseDelayMs(grip.afterCloseMs));
+    moveVertical(Config::VERTICAL_HIGH_POSITION,
+                 activeActionMotion->m7LiftVelocity, activeActionMotion->m7LiftAcceleration);
 }
 
 void runArmSelfTest()
@@ -698,38 +805,35 @@ void takeMaterialFromStorage(uint8_t slotNumber)
     }
 }
 
-void placeMaterialAtRecordedPose(const RecordedPutPose &pose)
+void placeMaterialAtRecordedPose(
+    const RecordedPutPose &pose,
+    const ArmActionConfig::GroundPlaceProfile &profile = ArmActionConfig::GroundPlace::PROFILE,
+    float extraM6ExtensionTenthMm = DIGIT_PLACE_M6_EXTRA_EXTENSION_TENTH_MM)
 {
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
-        ArmActionConfig::GroundPlace::MOTION);
+        *profile.motion);
     Serial.print("PLACE MATERIAL AT RECORDED DIGIT ");
     Serial.println(pose.digit);
     // 从储料盘转向粗加工区/暂存区数字位前，先高位收回M6，再转M5。
     prepareArmForSafeRotation();
-    const uint8_t targetIndex = constrain(pose.digit, 1, 3) - 1;
-    baseAxis.moveTo(pose.baseAngle + ArmActionConfig::GroundPlace::M5_TARGET_OFFSETS_TENTH_DEG[targetIndex]);
-    const float horizontalTarget = pose.horizontalPosition +
-        ArmActionConfig::GroundPlace::M6_TARGET_OFFSETS_TENTH_MM[targetIndex];
-    if (fabsf(horizontalTarget - horizontalCommandPosition) > 0.5f)
+    const auto target = digitPlacementPose(pose, profile, extraM6ExtensionTenthMm);
+    baseAxis.moveTo(target.baseAngle);
+    if (fabsf(target.horizontalPosition - horizontalCommandPosition) > 0.5f)
     {
-        moveHorizontal(horizontalTarget);
+        moveHorizontal(target.horizontalPosition);
     }
     // 放料必须回到最低高度，并在机械振动停止后才松开夹爪。
-    moveVertical(Config::PUT_PLACE_POSITION,
-                 Config::M7_GROUND_PLACE_VELOCITY,
-                 Config::M7_GROUND_PLACE_ACCELERATION);
+    moveVertical(profile.position, profile.velocity, profile.acceleration);
     Serial.print("PLACE: extra ID7 travel wait(ms)=");
-    Serial.println(Config::PUT_PLACE_EXTRA_WAIT_MS);
-    delay(Config::PUT_PLACE_EXTRA_WAIT_MS);
+    Serial.println(profile.extraWaitMs);
+    delay(profile.extraWaitMs);
     Serial.print("PLACE: lowest position reached, settle(ms)=");
-    Serial.println(Config::PUT_PLACE_SETTLE_MS);
-    delay(Config::PUT_PLACE_SETTLE_MS);
+    Serial.println(profile.settleMs);
+    delay(profile.settleMs);
     Serial.println("PLACE: open gripper after settling");
     gripper.status = FSGP_STATUS_OPEN;
-    gripper.setAngle(ArmActionConfig::GroundPlace::GRIPPER_RELEASE_ANGLE_DEG,
-                     ArmActionConfig::GroundPlace::GRIPPER_RELEASE_TIME_MS,
-                     ArmActionConfig::GroundPlace::GRIPPER_RELEASE_POWER_MW);
-    delay(phaseDelayMs(Config::PUT_RELEASE_SETTLE_MS));
+    gripper.setAngle(profile.releaseAngle, profile.releaseTimeMs, profile.releasePowerMw);
+    delay(phaseDelayMs(profile.releaseSettleMs));
     resetArmToHighZero();
 }
 
@@ -737,8 +841,8 @@ void runPutTestOnce()
 {
     runArmSelfTest();
     RecordedPutPose poses[4];
-    if (!locateAllDigitPoses(poses, Config::PUT_SIDE_M6_EXTENSION,
-                            Digit1PredictionConfig::PutTest::VALUE))
+    if (!locateDigitCenters(poses, Config::PUT_SIDE_M6_EXTENSION, DEFAULT_DIGIT_SCAN) ||
+        !completeDigitPoses(poses, Digit1PredictionConfig::PutTest::VALUE))
     {
         resetArmToHighZero();
         return;
@@ -754,6 +858,46 @@ void runPutTestOnce()
     }
     Serial.println("PUT TEST COMPLETE: materials placed at digits 1/2/3");
 }
+
+#ifdef BLACK_DIGIT2_TEST
+bool blackDigit2HardwareReady = false;
+
+void setBlackDigit2FillLight(bool enabled)
+{
+    const uint8_t command[] = {VisionConfig::FILL_LIGHT_HEADER,
+        enabled ? VisionConfig::FILL_LIGHT_ON : VisionConfig::FILL_LIGHT_OFF,
+        VisionConfig::FILL_LIGHT_TAIL};
+    putCameraSerial.write(command, sizeof(command));
+    putCameraSerial.flush();
+}
+
+void runBlackDigit2TestOnce()
+{
+    namespace Test = BlackDigit2TestConfig;
+    static_assert(Test::STORAGE_SLOT == 2 && Test::TARGET_DIGIT == 2);
+    resetArmToHighZero();
+    const auto &open = Test::Scan::OPEN;
+    gripper.setAngle(open.angle, open.timeMs, open.powerMw);
+    delay(Test::Scan::OPEN_SETTLE_MS);
+    setBlackDigit2FillLight(true);
+    delay(Test::Scan::FILL_LIGHT_SETTLE_MS);
+    RecordedPutPose digit2;
+    const bool located = locateDigit2Pose(digit2, BLACK_DIGIT_SCAN, false);
+    setBlackDigit2FillLight(false);
+    if (!located)
+    {
+        resetArmToHighZero();
+        Serial.println("BLACK DIGIT 2 TEST: digit 2 alignment failed");
+        return;
+    }
+
+    compensateDigitResultY(digit2);
+    Serial.println("BLACK DIGIT 2 TEST: take black material from slot 2");
+    takeConfiguredStorageMaterial(Test::TrayPick::PROFILE);
+    placeMaterialAtRecordedPose(digit2, Test::Place::PROFILE, Test::Place::M6_EXTRA_EXTENSION_MM * 10.0f);
+    Serial.println("BLACK DIGIT 2 TEST COMPLETE: slot 2 -> digit 2");
+}
+#endif
 } // namespace
 
 #ifndef PUTTEST_SETUP_NAME
@@ -765,10 +909,24 @@ void runPutTestOnce()
 
 extern "C" void PUTTEST_SETUP_NAME()
 {
+#ifdef BLACK_DIGIT2_TEST
+    Serial.begin(Config::SERIAL_BAUDRATE);
+    pinMode(Config::START_BUTTON_PIN, INPUT_PULLUP);
+    rawButton = stableButton = digitalRead(Config::START_BUTTON_PIN);
+    buttonChangedAt = millis();
+    lockChassis();
+    blackDigit2HardwareReady = initializeHardware() && storageServo.isOnline;
+    digitReceiver.initialize();
+    setBlackDigit2FillLight(false);
+    Serial.println(blackDigit2HardwareReady
+                       ? "BLACK DIGIT 2 TEST READY: load slot 2 and press PB9"
+                       : "BLACK DIGIT 2 TEST: hardware initialization failed");
+#else
     storageTestSetup();
     digitReceiver.initialize();
     Serial.println("=== PUT TEST READY ===");
     Serial.println("PB9: record digits 2/3, predict digit 1, then place materials");
+#endif
 }
 
 extern "C" void PUTTEST_LOOP_NAME()
@@ -776,7 +934,11 @@ extern "C" void PUTTEST_LOOP_NAME()
     serviceLockedChassis();
     if (startPressed())
     {
+#ifdef BLACK_DIGIT2_TEST
+        if (blackDigit2HardwareReady) runBlackDigit2TestOnce();
+#else
         runPutTestOnce();
+#endif
     }
     delay(1);
 }
