@@ -10,8 +10,8 @@ bool FinalTask_InitArm();
 // 将储料盘舵机复位到初始避让角（当前为-91度）。可在完整机械臂初始化前调用。
 bool FinalTask_ResetStorageTray();
 
-// 离区复位和ID5出口复位发出后调用；Service在复位和M5预定位完成后
-// 异步降低M7，与底盘行驶并行。ID5途中保持出口复位角，到站才转出。
+// 离区后排队；Service等机械臂和ID5复位完成，再执行M5预定位和M7异步下降。
+// ID5复位后保持避让角，到站才转出。
 // 第二批最终放料区固定按2号环预转M5，使用独立识别位置。
 // scanPosition单位为0.1mm下降深度，负值使用本次识别配置的位置；不阻塞等待运动完成。
 void FinalTask_BeginDigitAreaTravel(bool reuseStackingCoordinates = false,
@@ -38,7 +38,7 @@ void FinalTask_OpenGripperForStart();
 void FinalTask_SetArmStowed(bool stowed);
 
 // 功能区任务结束后异步复位机械臂；主循环必须持续调用Service。
-// rawArea=true表示刚离开原料区，false表示粗加工区或暂存区。
+// rawArea=true时，机械臂复位后由Service继续复位ID5。
 void FinalTask_BeginAreaArmReset(bool rawArea);
 // 首轮二维码确认后离开地图中心时，仅异步复位M5到工作零位。
 // 不初始化、不使能、不清零M6/M7，也不等待。

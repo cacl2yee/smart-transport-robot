@@ -20,10 +20,12 @@ enum class AreaResetBackend : uint8_t
 {
     None,
     Raw,
+    RawTray,
     Digit
 };
 
 AreaResetBackend areaResetBackend = AreaResetBackend::None;
+uint32_t rawTrayResetStartedAt = 0;
 bool digitAreaResetActive = false;
 uint32_t digitAreaResetReadyAt = 0;
 bool baseOnlyResetActive = false;
@@ -766,7 +768,7 @@ bool FinalTask_InitArm()
     return true;
 }
 
-bool FinalTask_ResetStorageTray()
+static bool startStorageTrayReset()
 {
     // 原料区与数字区复用同一硬件串口；每次出口复位前重新绑定通信对象。
     servoProtocol.init(&servoSerial, Config::SERIAL_BAUDRATE);
@@ -783,6 +785,13 @@ bool FinalTask_ResetStorageTray()
     storageServo.setRawAngle(Config::STORAGE_INITIAL_ANGLE);
     digitAreaPreparedOnArrival = false;
     storageTrayAtVisionAngle = false;
+    return true;
+}
+
+bool FinalTask_ResetStorageTray()
+{
+    if (!startStorageTrayReset()) return false;
+
     // 固定等待期间持续服务异步机械臂复位，使M5/M6/M7与ID5储料盘并行运动。
     // 不使用库的wait()，避免最长约60秒的不可控阻塞。
     const uint32_t resetStartedAt = millis();
@@ -989,14 +998,21 @@ void FinalTask_ServiceArmReset()
     if (areaResetBackend == AreaResetBackend::Raw)
     {
         FinalTask_ServiceRawAreaArmReset();
-        if (FinalTask_RawAreaArmResetComplete())
+        if (!FinalTask_RawAreaArmResetComplete()) return;
+
+        if (startStorageTrayReset())
         {
-            areaResetBackend = AreaResetBackend::None;
-        }
-        else
-        {
+            areaResetBackend = AreaResetBackend::RawTray;
+            rawTrayResetStartedAt = millis();
             return;
         }
+        areaResetBackend = AreaResetBackend::None;
+    }
+
+    if (areaResetBackend == AreaResetBackend::RawTray)
+    {
+        if (millis() - rawTrayResetStartedAt < Config::STORAGE_RESET_SETTLE_MS) return;
+        areaResetBackend = AreaResetBackend::None;
     }
 
     if (baseOnlyResetActive)
@@ -1036,10 +1052,6 @@ void FinalTask_ServiceArmReset()
 
 bool FinalTask_ArmResetComplete()
 {
-    if (areaResetBackend == AreaResetBackend::Raw)
-    {
-        return false;
-    }
     const bool travelComplete =
         digitAreaTravelState == DigitAreaTravelState::None ||
         digitAreaTravelState == DigitAreaTravelState::Ready ||

@@ -894,14 +894,13 @@ void placeMaterialOnStorageSlot(uint8_t slotNumber, bool black)
     Serial.print('/');
     Serial.println(pose.m6Position);
 
-    // 先在高位收回M6，再转动储料盘和M5，避免运动路径发生干涉。
-    // 无论是否连续处理物料，每次转盘和转M5前都必须先在高位收回M6。
+    // M7在高位、M6收回后，先让M5到达入盘角，再转动ID5到目标槽。
     prepareArmForStorageRotation(black);
+    baseAxis.moveTo(pose.m5Angle);
 
     storageServo.setSpeed(profile.traySpeed);
     storageServo.setRawAngle(pose.trayAngle);
     storageServo.wait();
-    baseAxis.moveTo(pose.m5Angle);
     // StorageTest放料到达深度后直接松爪，不增加取料停稳等待。
     if (fabsf(pose.m6Position - horizontalCommandPosition) > 0.5f)
     {
@@ -930,7 +929,7 @@ void placeMaterialOnStorageSlot(uint8_t slotNumber, bool black)
 
     if (slotNumber == Config::STORAGE_SLOT_COUNT)
     {
-        // 第3件完成后保持储料盘末位；真正离开功能区时再与机械臂同时复位。
+        // 保持储料盘末位；离开原料区时等待机械臂复位后再转盘。
         Serial.println("PLACE: all slots complete, storage tray reset deferred until area exit");
     }
 }
@@ -1366,7 +1365,7 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
             Serial.print("PICKUP PHASE(ms, including lift)=");
             Serial.println(millis() - pickupPhaseStartedAt);
 
-            if (black && !waitVerticalArrival()) return false;
+            if (!waitVerticalArrival()) return false;
 
             setTimeCoefficient(black ? BlackMaterialConfig::Tray::TIME_COEFFICIENT
                                      : Config::PLACE_RETURN_TIME_COEFFICIENT);

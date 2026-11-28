@@ -1681,19 +1681,21 @@ void RobotApp_Loop()
                     isWorkAreaPoint(ROUTE[routeIndex].point);
                 if (leavingWorkArea)
                 {
-                    // 全部物料处理完成后，同时启动机械臂和ID5储料盘复位。
-                    // 机械臂复位必须先发出异步命令，储料盘等待期间会持续服务M5。
-                    resetArmToWorkZero(ROUTE[routeIndex].point);
-                    if (ENABLE_ARM_INITIALIZATION && armHardwareReady)
-                    {
-                        storageController.moveToInitialAvoidance();
-                    }
-                    // 必须在ID5出口复位之后排队，避免覆盖途中视觉避让命令。
                     const auto leavingPoint = ROUTE[routeIndex].point;
+                    resetArmToWorkZero(leavingPoint);
                     if (leavingPoint == POINT_RAW)
+                    {
+                        // 原料区由机械臂复位服务接续ID5复位。
                         rawDepartureM7Pending = ENABLE_VISION_PICKUP && armHardwareReady;
+                    }
                     else
+                    {
+                        if (ENABLE_ARM_INITIALIZATION && armHardwareReady)
+                        {
+                            storageController.moveToInitialAvoidance();
+                        }
                         prepareM7ForNextWorkArea();
+                    }
                 }
 
 #ifdef ROBOT_GRID_CHASSIS
