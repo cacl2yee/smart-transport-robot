@@ -2,6 +2,7 @@
 #define REWIND_ARM_CONTROLLER_H
 
 #include <Arduino.h>
+#include "Digit1PredictionConfig.h"
 
 class ArmController
 {
@@ -41,6 +42,7 @@ public:
     bool processDigitArea(const uint8_t sourceSlots[3],
                           const uint8_t targetDigits[3],
                           bool pickBack,
+                          const Digit1PredictionConfig::Compensation &digit1Compensation,
                           bool reuseTemporaryCoordinates = false,
                           float placePositionTenthMm = -1.0f,
                           const uint8_t targetColors[3] = nullptr,

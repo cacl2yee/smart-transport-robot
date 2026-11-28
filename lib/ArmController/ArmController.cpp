@@ -33,12 +33,13 @@ void ArmController::clearCoarseCoordinates() { FinalTask_ClearCoarseCoordinates(
 bool ArmController::processDigitArea(const uint8_t sourceSlots[3],
                                      const uint8_t targetDigits[3],
                                      bool pickBack,
+                                     const Digit1PredictionConfig::Compensation &digit1Compensation,
                                      bool reuseCoordinates,
                                      float placePosition,
                                      const uint8_t targetColors[3],
                                      float scanPosition)
 {
-    return FinalTask_ProcessDigitArea(sourceSlots, targetDigits, pickBack,
+    return FinalTask_ProcessDigitArea(sourceSlots, targetDigits, pickBack, digit1Compensation,
                                       reuseCoordinates, placePosition,
                                       targetColors, scanPosition);
 }

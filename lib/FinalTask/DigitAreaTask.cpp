@@ -1013,6 +1013,7 @@ void FinalTask_ClearCoarseCoordinates()
 bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
                                 const uint8_t targetDigits[3],
                                 bool pickBack,
+                                const Digit1PredictionConfig::Compensation &digit1Compensation,
                                 bool reuseTemporaryCoordinates,
                                 float placePosition,
                                 const uint8_t targetColors[3],
@@ -1109,9 +1110,6 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
                              ? "COARSE DIGIT SEARCH: M6 side extension(0.1mm)="
                              : "TEMP DIGIT SEARCH: M6 side extension(0.1mm)=");
             Serial.println(sideM6Extension);
-            const auto &digit1Compensation = pickBack
-                ? Digit1PredictionConfig::Coarse::VALUE
-                : Digit1PredictionConfig::Temporary::VALUE;
             digitsLocated = locateAllDigitPoses(poses, sideM6Extension, digit1Compensation);
         }
         // 补光灯只服务于数字识别；无论成功或超时，识别结束后都必须关闭。
