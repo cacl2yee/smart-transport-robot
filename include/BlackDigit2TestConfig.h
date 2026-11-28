@@ -45,7 +45,7 @@ constexpr ArmActionConfig::Motion MOTION = {
     6000, 100, 300,      // M6速度、加速度、停稳时间(ms)
     65535, 255, 300};    // M7抬升速度、加速度、停稳时间(ms)
 constexpr float ID5_ANGLE_DEG = -5.0f;
-constexpr uint16_t ID5_SPEED = 400;
+constexpr uint16_t ID5_SPEED = 200;
 constexpr float M5_ANGLE_TENTH_DEG = -1100.0f;
 constexpr float M6_POSITION_TENTH_MM = -20.0f;
 constexpr float M7_DEPTH_TENTH_MM = 300.0f;

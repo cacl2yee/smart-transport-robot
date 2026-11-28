@@ -43,7 +43,7 @@ namespace Place
 {
 constexpr uint8_t STORAGE_SLOT = 2;
 constexpr float ID5_ANGLE_DEG = -5.0f;
-constexpr uint16_t ID5_SPEED = 400;
+constexpr uint16_t ID5_SPEED = 200;
 constexpr float M5_ANGLE_TENTH_DEG = -1100.0f;
 constexpr float M6_POSITION_TENTH_MM = -20.0f;
 constexpr float M7_POSITION_TENTH_MM = 450.0f;

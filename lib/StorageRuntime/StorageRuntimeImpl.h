@@ -38,7 +38,7 @@ constexpr uint8_t STORAGE_SLOT_COUNT = ArmConfig::STORAGE_SLOT_COUNT;
 static constexpr const float (&STORAGE_SERVO_ANGLES)[STORAGE_SLOT_COUNT] =
     ArmActionConfig::StoragePick::ID5_SLOT_ANGLES_DEG;
 constexpr float STORAGE_INITIAL_ANGLE = -91.0f; // [实机必调] 上电及每次测试结束后的储料盘复位角度
-constexpr uint16_t STORAGE_SERVO_SPEED = 400;
+constexpr uint16_t STORAGE_SERVO_SPEED = 200;
 constexpr uint32_t STORAGE_SETTLE_MS = 200;
 constexpr uint32_t STORAGE_RESET_SETTLE_MS = 500; // 功能区出口复位等待，禁止wait()长期阻塞
 

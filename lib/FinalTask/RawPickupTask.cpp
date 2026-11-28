@@ -181,19 +181,20 @@ bool FinalTask_PickRawBatch(const uint8_t colors[3],
     bool passed = true;
     for (uint8_t i = 0; i < 3; ++i)
     {
-        if (i > 0)
-        {
-            prepareNextMaterialPickup();
-        }
-
         const uint8_t color = colors[i];
         const uint8_t slot = constrain(storageSlots[i], 1, 3);
+        const bool storageSlotPrepared = i > 0;
+        if (storageSlotPrepared)
+        {
+            prepareNextMaterialPickup(colors[i - 1], color, slot);
+        }
+
         Serial.print("FINAL RAW: color/slot=");
         Serial.print(color);
         Serial.print('/');
         Serial.println(slot);
         const bool keepArrivalGripperAngle = useSecondRoundEntryAngle && i == 0;
-        if (!pickRecognizedMaterial(color, slot, keepArrivalGripperAngle))
+        if (!pickRecognizedMaterial(color, slot, keepArrivalGripperAngle, storageSlotPrepared))
         {
             passed = false;
             break;

@@ -880,7 +880,14 @@ void prepareArmForStorageRotation(bool black)
     Serial.println("STORAGE ROTATION SAFE: ID7 high, M6 retracted");
 }
 
-void placeMaterialOnStorageSlot(uint8_t slotNumber, bool black)
+void moveStorageTrayForPlacement(float trayAngle, uint16_t traySpeed)
+{
+    storageServo.setSpeed(traySpeed);
+    storageServo.setRawAngle(trayAngle);
+    storageServo.wait();
+}
+
+void placeMaterialOnStorageSlot(uint8_t slotNumber, bool black, bool storageSlotPrepared)
 {
     const auto &profile = black ? BlackMaterialConfig::TRAY_DROP : Config::TRAY_DROP;
     ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
@@ -894,13 +901,14 @@ void placeMaterialOnStorageSlot(uint8_t slotNumber, bool black)
     Serial.print('/');
     Serial.println(pose.m6Position);
 
-    // M7在高位、M6收回后，先让M5到达入盘角，再转动ID5到目标槽。
+    // M7在高位、M6收回后，先让M5到达入盘角。首件在这里转盘对槽。
     prepareArmForStorageRotation(black);
     baseAxis.moveTo(pose.m5Angle);
 
-    storageServo.setSpeed(profile.traySpeed);
-    storageServo.setRawAngle(pose.trayAngle);
-    storageServo.wait();
+    if (!storageSlotPrepared || !storageServo.isStop())
+    {
+        moveStorageTrayForPlacement(pose.trayAngle, profile.traySpeed);
+    }
     // StorageTest放料到达深度后直接松爪，不增加取料停稳等待。
     if (fabsf(pose.m6Position - horizontalCommandPosition) > 0.5f)
     {
@@ -910,7 +918,7 @@ void placeMaterialOnStorageSlot(uint8_t slotNumber, bool black)
     Serial.println("PLACE: release material");
     openGripperForStorageRelease(profile);
 
-    // 连续批处理只抬升M7，M5/M6保持当前坐标；离开功能区前再完整复位。
+    // 连续批处理先抬升M7，后续由下一件准备或离场流程接续复位。
     moveVertical(Config::VERTICAL_HIGH_POSITION,
                  activeActionMotion->m7LiftVelocity,
                  activeActionMotion->m7LiftAcceleration);
@@ -924,14 +932,8 @@ void placeMaterialOnStorageSlot(uint8_t slotNumber, bool black)
         baseAxis.moveTo(0.0f);
     }
     Serial.println(preserveArmPoseBetweenMaterials
-                       ? "PLACE: ID7 high; keep M5/M6 for next material"
+                       ? "PLACE: ID7 high; ready for arm reset"
                        : "PLACE: arm reset complete, ID7 high, M6=0, M5=0");
-
-    if (slotNumber == Config::STORAGE_SLOT_COUNT)
-    {
-        // 保持储料盘末位；离开原料区时等待机械臂复位后再转盘。
-        Serial.println("PLACE: all slots complete, storage tray reset deferred until area exit");
-    }
 }
 
 const char *colorName(uint8_t color)
@@ -974,7 +976,8 @@ constexpr float rawVerticalPickPosition(RawMaterialMemory::Site site, bool black
 
 bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
                             uint8_t storageSlotNumber,
-                            bool keepPreparedGripperAngle = false)
+                            bool keepPreparedGripperAngle,
+                            bool storageSlotPrepared)
 {
     const bool black = expectedColor == Black;
     const auto &grip = black ? Config::BLACK_RAW_GRIP : Config::RAW_GRIP;
@@ -1375,7 +1378,7 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
             Serial.println("STATE 0x33: short hold at high position");
             delay(phaseDelayMs(black ? BlackMaterialConfig::Tray::POST_PICK_HIGH_HOLD_MS
                                     : Config::StoragePlace::POST_PICK_HIGH_HOLD_MS));
-            placeMaterialOnStorageSlot(storageSlotNumber, black);
+            placeMaterialOnStorageSlot(storageSlotNumber, black, storageSlotPrepared);
             return true;
 
         default:
@@ -1396,10 +1399,21 @@ bool pickRecognizedMaterialAtPose(uint8_t expectedColor,
     return false;
 }
 
-void prepareNextMaterialPickup()
+void prepareNextMaterialPickup(uint8_t previousColor, uint8_t nextColor, uint8_t nextSlot)
 {
-    setTimeCoefficient(Config::PLACE_RETURN_TIME_COEFFICIENT);
-    Serial.println("NEXT MATERIAL: skip zero-position transfer");
+    ArmActionConfig::MotionScope actionMotion(activeActionMotion, activeTimeCoefficient,
+        ArmActionConfig::RawReset::MOTION);
+    prepareArmForStorageRotation(previousColor == Black);
+    waitVerticalArrival();
+    baseAxis.moveTo(ArmConfig::M5_WORK_ANGLE);
+
+    const bool nextIsBlack = nextColor == Black;
+    const auto &profile = nextIsBlack ? BlackMaterialConfig::TRAY_DROP : Config::TRAY_DROP;
+    const auto nextPose = storagePlacementPose(nextSlot, nextIsBlack);
+    Serial.print("NEXT MATERIAL: arm at zero, rotate ID5 to slot ");
+    Serial.println(nextSlot);
+    moveStorageTrayForPlacement(nextPose.trayAngle, profile.traySpeed);
+
     camera.discard();
     if (placeReturnStartedAt != 0)
     {
@@ -1449,10 +1463,11 @@ void resetForNextPickup()
 
 // 成功入盘后保留底盘位置，由下一目标决定去哪个已存坐标；失败时退回基准。
 bool pickRecognizedMaterial(uint8_t expectedColor, uint8_t storageSlotNumber,
-                            bool keepPreparedGripperAngle = false)
+                            bool keepPreparedGripperAngle = false,
+                            bool storageSlotPrepared = false)
 {
     const bool picked = pickRecognizedMaterialAtPose(expectedColor, storageSlotNumber,
-                                                    keepPreparedGripperAngle);
+                                                    keepPreparedGripperAngle, storageSlotPrepared);
     // 已闭爪时markPicked已经提交；中途失败则恢复抓取前的完整记忆。
     rawMaterialMemory.cancelPickup();
     if (!picked) { rawPickupHistory.reset(); moveRawChassisAssistTo(0.0f); }
@@ -1504,19 +1519,20 @@ void runOnce()
     TaskPlanner::assignStorageSlots(colors, slots);
     for (uint8_t item = 0; item < Config::STORAGE_SLOT_COUNT; ++item)
     {
-        if (item > 0)
-        {
-            prepareNextMaterialPickup();
-        }
         const uint8_t expectedColor = colors[item];
         const uint8_t slot = slots[item];
+        const bool storageSlotPrepared = item > 0;
+        if (storageSlotPrepared)
+        {
+            prepareNextMaterialPickup(colors[item - 1], expectedColor, slot);
+        }
         Serial.print("BATCH PICK: ");
         Serial.print(colorName(expectedColor));
         Serial.print('(');
         Serial.print(expectedColor);
         Serial.print(") -> storage slot ");
         Serial.println(slot);
-        if (!pickRecognizedMaterial(expectedColor, slot))
+        if (!pickRecognizedMaterial(expectedColor, slot, false, storageSlotPrepared))
         {
             pickupPassed = false;
             break;
