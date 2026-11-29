@@ -1,304 +1,75 @@
-# 智能搬运机器人代码解析：对照 taskforagent 比赛命题
+# 整车代码阅读与调试指南
 
-分析日期：2026-10-31。分析对象为本工作区当前文件，包括已有的未提交修改，不只限于 Git 已提交版本。本次新增本说明，未修改控制代码或测试参数。
+本页按当前「决赛第二阶段」分支说明程序调用关系和调试入口。操作步骤见 [README](../README.md)，阶段动作见 [整车架构](ARCHITECTURE.md)。
 
-规则依据：[taskforagent 中的比赛命题](../taskforagent/附件2-第十三届浙江省工创大赛-智能+工程创新赛道命题与运行（0710）.pdf)第1–10页“智能搬运赛项”。已提取相关页全文，并查看第4页场地图和第5页转盘、数字区域图。本说明分析该附件中的规则，不推断后续赛规变更。
+## 从编译环境找到入口
 
-## 1. 项目在完成什么
+[platformio.ini](../platformio.ini) 的 `build_src_filter` 决定入口。默认 `stm32h750` 和 `stm32h750grid` 均使用 [src/main.cpp](../src/main.cpp)。后者定义 `ROBOT_GRID_CHASSIS`，启用屏幕障碍表、网格导航和黑色物料的 Grid 参数。两个整车环境在 [RobotApp.cpp](../lib/RobotApp/RobotApp.cpp) 调用同一套抓取与放料任务接口。
 
-这是基于 **STM32H750VB、Arduino 框架和 PlatformIO** 的智能搬运车固件，当前整车业务对应比赛的**决赛第一阶段**：扫码后，分两批、每批三件，完成原料抓取、粗加工放置及取回、暂存与同色码垛，最后返回抽签启停区。
-
-默认整车的控制方式是：**固定场地坐标路线 + 步进脉冲位移控制 + 停车时的 IMU 航向校正 + 机械臂视觉对准**。新增的 OPS 位置闭环目前在独立测试环境中，默认整车没有接入它。
-
-```mermaid
-flowchart TD
-    A[屏幕选择启停区1或2] --> B[机械臂初始化、夹爪闭合、底座收纳]
-    B --> C[PB9一键启动]
-    C --> D[到二维码点，离开时开启扫码]
-    D --> E{中心点是否取得合法任务码}
-    E -- 否 --> F[相对中心前后200mm搜索]
-    F --> E
-    E -- 是 --> G[第一批原料按颜色顺序逐件抓取并存盘]
-    G --> H[粗加工全部放置，再按原顺序取回]
-    H --> I[第一批暂存平放并保留坐标]
-    I --> J[第二批原料抓取并存盘]
-    J --> K[第二批粗加工放置并取回]
-    K --> L[暂存2号环单点对准，同色码垛]
-    L --> M[经中心、返程二维码点返回启停区]
-    M --> N[切换count页面，保持停止]
-```
-
-这里的“两批”和地图中的 `Round1/Round2` 是一次任务内的两个批次，不能与附件第8–9页的“两次现场运行机会”混同。
-
-## 2. 比赛要求与当前代码的对应关系
-
-| 附件要求 | 对应实现 | 当前边界 |
-|---|---|---|
-| 第1、3页：自主定位、移动、避障，只能在灰色车道行驶 | 固定地图和路线节点，IMU转向，机械臂视觉定位 | 正式流程未见随机障碍物检测、动态绕行或车体轮廓越界检查 |
-| 第2页：任务码和完成情况显示，字高至少12mm | TJC屏接收任务码、状态、IMU角度，终点切换统计页 | 屏幕工程未包含在本项目，字体、页面内容和实物尺寸无法由固件确认 |
-| 第2页：出发前投影不超过300×300mm，高不超过400mm | 夹爪闭合后M5转至135°收纳位 | 有准备动作，是否满足尺寸需测量实物 |
-| 第7页：四组三位数，颜色编号1红、2黄、3蓝、4绿 | `TaskPlanner::parseTaskCode()`解析15字符 | 当前还允许颜色5、6，且未检查每批颜色、位置的唯一性及两批颜色集合一致性 |
-| 第8页：一键启动，指令后5秒内启动，每次运行3分钟 | 选区及机械臂准备后，由PB9触发，启动稳定等待300ms | 没有比赛总计时；能否在5秒内移动还取决于IMU和准备状态 |
-| 第8–9页：逐件抓取，放上机器人后才能抓下一件 | 原料逐件抓取后存入槽1、2、3 | 软件按此顺序发命令，未见独立物料入槽确认 |
-| 第9页：粗加工全部放完，再按任务码顺序取回 | 放置循环完成后再以`i=0..2`取回原槽 | 源码对应规则；现有架构文档的“逆序取回”描述过时 |
-| 第9页：第一批暂存正确后，第二批同色码垛 | 用第一批颜色映射第二批目标环，复用首轮坐标 | 第二批只对准2号环物料圆心，不逐件确认底层颜色或第一批摆放成功 |
-| 第9页：跨区不得夹持物料载运 | 正常流程先将物料存盘，区域结束后才驶离 | 缺少实际夹持状态和槽位占用验证，不能把动作完成等同于物料成功入盘 |
-| 第9页：返回抽签启停区并显示抓取、放置正确次数 | 按选区返回终点，发送`page count` | 正式路径未见正确次数计数和对应数值写屏 |
-| 第10页：第二阶段任务现场公布 | 当前只包含原料、粗加工、暂存业务 | 不能据此认为已实现第二阶段任务 |
-
-## 3. platformio.ini 决定实际运行哪个程序
-
-[platformio.ini](../platformio.ini)默认环境为`stm32h750`，板型为`genericSTM32H750VB`，框架为`arduino`。
-
-公共配置`build_flags = -I include`让库模块可以读取项目级配置。正式环境的`lib_ldf_mode = deep+`用于扫描更深层的库依赖。`build_src_filter = -<*> +<main.cpp>`只选择`src/main.cpp`作为应用入口；相关`lib/`源码再由库依赖参与构建，不能把它理解为“整个工程只编译main.cpp”。
-
-| 环境 | 入口或用途 |
+| 要追踪的功能 | 从这里开始 |
 |---|---|
-| `stm32h750` | `src/main.cpp`，完整整车流程 |
-| `armtest` | 原料视觉抓取及存盘 |
-| `storagetest` / `pickstoragetest` | 储料盘放料/取料；后者通过`STORAGE_PICK_MODE=1`选择分支 |
-| `puttest` | 数字区定位和地面放置 |
-| `m7digitheighttest` | M7数字识别高度测试 |
-| `showcase` | 识别数字、放三件、夹回原槽并复位的展示流程 |
-| `lighttest` | 相机补光协议测试 |
-| `moveonlytest` | 复用RobotApp，通过宏关闭机械臂、相机和强制扫码 |
-| `m5swingtest` / `gripperclosedtest` | M5摆动/夹爪闭合测试 |
-| `opschassistest` | 独立OPS闭环底盘测试，不执行整车搬运任务 |
+| 启停区选择、按键、扫码、切换到各功能区 | `RobotApp_Loop()`、`updateScreenInput()`、`beginWorkAreaTaskAfterArrival()` |
+| 网格选线和运动单位 | [GridRobotNavigator](../lib/GridRobotNavigator/)、[Planner.h](../include/GridChassisTest/Planner.h)、[Chassis](../lib/Chassis/Chassis.cpp) |
+| 固定节点运行 | [RouteConfig.h](../include/RouteConfig.h)、[MoveByPosition.h](../lib/MoveByPosition/MoveByPosition.h) |
+| 原料批次 | `FinalTask_PickRawBatch()` → `pickRecognizedMaterial()` |
+| 地面放料、回存、码垛 | `FinalTask_ProcessDigitArea()` → 取盘、放置、地面取回与回存动作 |
+| 比赛之外的单项试验 | [src/tests](../src/tests/) 中与环境同名的入口 |
 
-公共上传方式是自定义OpenOCD命令，使用CMSIS-DAP/SWD、`stm32h7x.cfg`，从`0x08000000`烧录并校验、复位。这段配置解决上传方式，不能据此认为CLion断点调试也已配置完成。本次只编译，没有执行上传。
+### 两种车体路线
 
-平台和框架版本未在配置中固定；本次实际使用的已安装版本为ST STM32 19.7.1、Arduino STM32 2.12.0和ARM GCC 12.3.1。
+网格地图使用 75×75 个规划格和实际标定坐标。规划状态考虑车体中心和朝向，生成平移与转向动作，并对车身轮廓、障碍及扫掠范围做检查。允许在前进或倒车的直行段叠加受限的小横向修正。`GridChassisTest::Config` 为底盘参数源，[Zone1Map.h](../include/GridChassisTest/Zone1Map.h) 和 [Zone2Map.h](../include/GridChassisTest/Zone2Map.h) 为两份停车标定。
 
-## 4. 代码分层与阅读入口
+固定节点路线由 `RouteConfig::ROUTE` 排列。各区坐标来自 `MoveByPosition.h`，根据选区和路线索引使用对应轮次的地图。平移比例、转向速度和 IMU 参数在 [MotionConfig.h](../include/MotionConfig.h)。两种底盘用脉冲执行距离，按最短角误差处理航向跨 ±180° 的情况。网格车以新鲜 HWT101 帧检查到站和转向结果。独立 OPS 测试采用另一套反馈和路线，见 [OPS 底盘独立测试](OPS_CHASSIS_TEST.md)。
 
-```text
-src/main.cpp
-  └─ RobotApp：整车状态机、屏幕选区、按键、路线、扫码、航向和批次
-      ├─ TaskPlanner：任务码解析、颜色/车载槽位/目标环映射
-      ├─ Chassis → MoveByPosition → AccelStepper：四轮脉冲
-      ├─ ArmController → FinalTask
-      │    ├─ RawPickupTask → RawPickupRuntimeImpl.h
-      │    └─ DigitAreaTask → DigitAreaRuntimeImpl.h
-      │                         └─ StorageRuntimeImpl.h
-      ├─ GripperController / StorageController → FinalTask
-      ├─ Scan：GM75二维码接收
-      ├─ JY901：IMU角度帧
-      └─ Diagnostics：状态日志
-```
+## 二维码怎样变成每轮任务
 
-[main.cpp](../src/main.cpp)只有`setup()`和`loop()`的转发，正式应用应从[RobotApp.cpp](../lib/RobotApp/RobotApp.cpp)阅读。`ArmController`和`Chassis`等类主要提供语义清楚的外层接口，主要执行逻辑还在下层实现中。
+[Scan.cpp](../lib/Scan/Scan.cpp) 接收字符串。[TaskPlanner.cpp](../lib/TaskPlanner/TaskPlanner.cpp) 的 `parseTaskCode()` 检查 15 字符格式 `CCC+PPP+CCC+PPP`。第 1、3 组是颜色，第 2、4 组是对应的位置。数字位必须为 `1` 至 `3`，颜色可用 `1,2,3,4,6,X`，每批最多一个黑色 `X`。相机颜色字节定义在 [MaterialColor.h](../include/MaterialColor.h)。
 
-需要特别阅读`*RuntimeImpl.h`：它们不仅是声明，还包含大量控制代码。`FinalTask`通过包含运行时实现并重命名原测试入口复用这些实现。原料区和数字区持有指向同一套物理外设的不同控制对象，切换区域时要重新绑定串口、同步软件位置。这也使任意重排初始化或并行动作需要格外谨慎。
+任务 `X34+213+43X+231` 的第二批在暂存区使用二维码给定的数字位，在粗加工区按第一批工件颜色匹配位置。
 
-`VisionController.cpp`提供通用协议辅助函数，但当前原料和数字对准还有各自的接收器。看到通用封装不能直接假定所有执行路径都走它。相机端算法工程`App_Vision`不在本仓库，只能分析主控侧通信和动作逻辑。
-
-## 5. 硬件编号和单位
-
-| 部件 | 控制与引脚 | 主要单位 |
-|---|---|---|
-| 底盘M1–M4 | STEP：PD4/PE11/PD15/PA1；DIR：PD6/PE9/PD14/PC3_C；EN：PE13 | 距离mm，速度接口rpm |
-| M5机械臂底座 | STEP PB11，DIR PE15，EN PE10 | 位置0.1°；底层速度step/s |
-| M6水平伸缩 | PA3 RX / PA2 TX，TTL地址6 | 位置0.1mm |
-| M7垂直升降 | 同一TTL串口，地址7 | 相对高位零点向下的深度，0.1mm |
-| ID4夹爪、ID5储料盘 | PC7 RX / PC6 TX，总线舵机 | 角度° |
-| 视觉相机 | PE7 RX / PE8 TX，115200 | 有符号像素偏差 |
-| GM75二维码模块 | PE0 RX / PE1 TX，9600 | CR结束的文本，LF忽略 |
-| TJC任务屏 | PB15 RX / PB14 TX，115200 | 命令尾FF FF FF |
-| PB9启动键 | 内部上拉，按下接地 | 30ms去抖 |
-| 独立OPS测试 | PB12 RX / PB13 TX，115200 | 当前配置按mm和degree解释设备输出 |
-
-**M5与ID5是不同部件**：M5是机械臂底座步进电机，`1350`表示135°；ID5是储料盘舵机。M7的`750`表示向下75mm，不是离地高度750mm。
-
-初始化依赖机械臂上电前位于指定的工作零位、水平近端和垂直高位。软件清零/驱动器当前位置清零不能证明机械轴已经通过物理限位开关寻零。
-
-## 6. 从任务码到两批动作
-
-[TaskPlanner.cpp](../lib/TaskPlanner/TaskPlanner.cpp)将`CCC+PPP+CCC+PPP`解析为6个颜色和6个目标位置，形成`AreaPlan`中的三个数组：
-
-- `colors`：本批的抓取颜色顺序。
-- `sourceSlots`：固定为车载槽1、2、3，按抓取先后分配。
-- `targetDigits`：粗加工或暂存的地面目标位置。
-
-以附件第7页例子`134+123+314+231`为例：
-
-| 批次/物料 | 颜色 | 车载槽位 | 粗加工位置 | 暂存位置 |
+| 批次 | 取料顺序 | 储料盘槽位 | 暂存区放置顺序 | 粗加工目标 |
 |---|---|---|---|---|
-| 第一批第1件 | 红1 | 1 | 1 | 1 |
-| 第一批第2件 | 蓝3 | 2 | 2 | 2 |
-| 第一批第3件 | 绿4 | 3 | 3 | 3 |
-| 第二批第1件 | 蓝3 | 1 | 2 | 2号环底层蓝色物料上 |
-| 第二批第2件 | 红1 | 2 | 3 | 1号环底层红色物料上 |
-| 第二批第3件 | 绿4 | 3 | 1 | 3号环底层绿色物料上 |
+| 1 | 黑、蓝、绿 | 2、1、3 | 2、1、3 | 黑放 2，蓝放 1，绿放 3 |
+| 2 | 绿、蓝、黑 | 1、3、2 | 2、3、1 | 绿叠 3，蓝叠 1，黑叠 2 |
 
-第二批暂存位置通过`temporaryStackPosition()`查第一批同色物料的位置；不是照抄二维码第四组。找不到同色时当前实现退回第二批粗加工位置，不会拒绝任务。因此应在解析阶段就校验两批颜色集合，而不是依赖该兜底策略保证同色码垛。
+`makeRawPlan()` 和 `makePickBackPlan()` 按本批任务顺序组装颜色、储料盘槽位和地面数字位。`makeStackingPlan()` 第二轮先按颜色找第一轮的数字，找不到时使用第二轮二维码给出的目标。以调试串口的 `FINAL RAW: color/slot`、`PICK BACK ORDER` 确认实际动作次序。
 
-## 7. RobotApp 状态机如何推进
+## 原料区视觉链
 
-`RobotApp_Setup()`初始化屏幕、扫码串口、底盘、IMU和储料盘，等待屏幕选择`SEL:1`或`SEL:2`。屏幕输入兼容ASCII选区和四字节小端数值中的1/2。
+1. `FinalTask_BeginRawArrivalColorMemory()` 在原料区停车后开始接收颜色。原料串口帧由 [RawPickupRuntimeImpl.h](../lib/RawPickupRuntime/RawPickupRuntimeImpl.h) 解析为 `AA dx dy color BB`，两项偏差为有符号像素。
+2. 同一运行模块在 M7 高位使用 M5/M6 对准物料，按中心半径和稳定时长锁定抓取参考。默认固定工位，进入范围的任务颜色触发下探。
+3. [RawMaterialMemory](../lib/RawMaterialMemory/RawMaterialMemory.h) 保存上、现、下三个逻辑颜色，闭爪后提交抓取记录并轮换。已闭爪状态只表示抓取动作完成，储料盘释放由后续状态执行。
+4. `placeMaterialOnStorageSlot()` 执行入盘。相邻两件间的 `prepareNextMaterialPickup()` 将臂回工作零位后预转 ID5。调试时同时观察 M7 抬升、M6 回收、M5 回零和 ID5 对槽的先后顺序。
+5. 整批结束后，原料复位服务等待机械臂完成，再执行 ID5 离场复位。下一工作区继续等待复位完成后使用机械臂。
 
-选区后切换相应地图指针，执行机械臂初始化、闭合夹爪、收纳M5并重新使能底盘；PB9按下才松开夹爪和进入出发等待。`RobotApp_Loop()`每次先服务底盘和机械臂，再更新扫码、IMU、屏幕、按键，最后推进状态。
+常用的首件范围、时长、M6 视觉增益与黑色下探见 [原料区抓取与工位标定](RAW_MATERIAL_POSITIONING.md)。颜色记忆与邻位推算见 [颜色顺序记忆](RAW_MATERIAL_MEMORY.md)。
 
-| 状态组 | 作用 |
+## 数字区开环链
+
+整车调用 `FinalTask_ProcessDigitArea(..., openLoop=true)` 时，根据 `makeOpenLoopDigitPoses()` 生成 M5/M6 目标。2 号以工作零位和预伸长为起点，3 号使用侧位偏移，1 号用 `predictDigit1Pose()` 将 2/3 的目标转成平面坐标后推算。目标随后叠加各放置动作的 M5/M6 偏移并受软件限位约束。
+
+`takeMaterialFromStorageContinuous()` 先从当前槽取料。`placeMaterialAtDepth()` 在高位收臂、转 M5，接着伸 M6、下 M7、松 ID4。暂存区保存每件下发落点，地面取回时再应用对应抓取偏移。粗加工区第一轮记录落点，第二轮使用记录和独立的叠放高度。开环代码进入的名义目标和实际轴命令可以从 `DIGIT OPEN LOOP`、`MOVE M5` 和 `PLACE MATERIAL AT RECORDED DIGIT/DEPTH` 核对。
+
+`puttest`、`blackdigit2test` 和 `showcase` 通过视觉定位测试取放，数字识别帧由 [DigitAreaRuntimeImpl.h](../lib/DigitAreaRuntime/DigitAreaRuntimeImpl.h) 解析。标定时保留环境名，区分用于视觉搜索的高度、用于整车开环的预伸长和用于实际放料的 M7 高度。参见 [动作参数](ARM_ACTION_PARAMETERS.md)。
+
+## 按故障寻找代码和参数
+
+| 故障范围 | 建议的读取顺序 |
 |---|---|
-| `START_WAIT / ARM_INITIALIZE / START_DELAY` | 选区、初始化、启动稳定 |
-| `MOVE_COMMAND / MOVE_WAIT` | 下发路段、等待四轮软件目标完成 |
-| `QR_CENTER_*` | 中心点前后搜索，扫码成功后回到中心 |
-| `ROTATE_COMMAND / ROTATE_WAIT` | 下发转角并用IMU复核 |
-| `RAW_PICKUP` | 调用本批三件原料抓取 |
-| `COARSE_PROCESS` | 三件放置后同序取回 |
-| `TEMPORARY_PROCESS` | 首批平放或第二批码垛 |
-| `ARM_RESET_WAIT` | 等待途中异步机械臂准备 |
-| `ARM_ERROR` | 等待PB9重新进入当前区域任务 |
-| `POINT_WAIT / FINISHED` | 路点衔接、最终切页 |
+| 选区后无法起步 | 查看 `WAIT_OBS`、`NO PATH` 或 `ARM OK - READY`。先核对屏幕帧和起始地图，再查 PB9、驱动器使能及 IMU 新帧。 |
+| 去二维码区偏离或扫码后停顿 | 查看当前坐标和路段，确认是否已输出 `QR task code valid`。检查二维码口、码格式、进场微调和扫码后重新规划。 |
+| 看见物料却迟迟不抓 | 先区分首个坐标尚未锁定与已锁定后等目标色。看日志里的 dx/dy、有效颜色、稳定时间和 M6 行程，才调整夹取参数。 |
+| 放入或取出时碰槽 | 先确认处于哪类动作，再按对应三元定位调 ID5、M5、M6，最后验证 M7 深度和松爪。 |
+| 第二轮叠放偏离 | 对照两轮的工位停车和航向、首层下发坐标、第二轮颜色映射及叠放组偏移；高度另由 M7 叠放参数控制。 |
 
-整车顶层是状态机，**单次抓取和数字区任务仍包含阻塞循环、固定等待和delay**。不能把整个系统描述为完全非阻塞。区域作业时底盘通常已经停止；行驶期间的机械臂复位和M7预下降则通过`arm.service()`异步推进。
+## 验证入口
 
-## 8. 路线、开环位移与IMU航向
+可分别编译网格底盘、原料视觉和黑色取放环境。正式两轮联调前，用相同参数提交先验证一个指定槽和一个地面目标。
 
-[RouteConfig.h](../include/RouteConfig.h)保存14个有序节点；[MoveByPosition.cpp](../lib/MoveByPosition/MoveByPosition.cpp)保存启停区1/2各自的第一批、第二批四套坐标表。第二批表用于路线索引6–10，最终返程重新使用所选启停区的第一批表。
+~~~powershell
+pio run -e gridchassistest -e straightlinetest
+pio run -e armtest -e blackpicktest -e blackdigit2test
+pio run -e stm32h750grid -e stm32h750
+~~~
 
-路线依次为：二维码→中心→原料→粗加工→粗加工至暂存拐点→暂存→暂存至原料拐点→原料→粗加工→拐点→暂存→中心→返程二维码→终点。
-
-正式地图坐标为场地左下角原点、X向右、Y向上；车体局部坐标的X为前进、Y为左移。`Global_MoveCar()`按当前航向将场地位移旋转到车体坐标，`MoveCar()`再转换为四轮脉冲目标。当前平移标定为10脉冲/mm，应用层另乘`POSITION_SCALE=1.05`。
-
-两者叠加意味着地图指令1000mm会发出对应1050mm标定距离的脉冲，属于经验补偿。它不能消除轮子打滑、丢步和位置漂移。`MOVE_WAIT`结束后直接把`Current_X/Y`更新到目标坐标，表示“软件认为完成”，不表示传感器测得已到达。
-
-行驶策略也不是所有路段都横移：起点至二维码保持前进/后退；首次二维码至中心允许全局平移并扫码；其余路段先选择前进或倒车航向、转向完成，再纯前进或倒车。原料和粗加工到站后校准作业角；暂存区到站后跳过作业航向校准。中心、二维码和终点到站也不校准，但从中心等节点出发前可能为下一路段执行转向。
-
-IMU按新0x53角度帧更新，先展开±180°跳变，再做角度比例补偿。启动后的第一帧作为相对零点，并加π/2映射为场地+Y。航向误差用最短圆周差，第一次按完整误差旋转，后续使用PID微调。
-
-当前参数：普通平移110rpm，扫码40rpm，中心搜索20rpm，旋转80rpm，加速0.8s，最终航向容差0.3°、连续3个新样本。`MAX_ROTATION_FINE_ADJUSTMENTS=6`，不是旧注释中的2次。达到局部次数/转角限制会重新开始校准，因此还没有整个校准过程的最终超时上限。
-
-## 9. 原料抓取：固定参考点，等待目标颜色
-
-[RawPickupTask.cpp](../lib/FinalTask/RawPickupTask.cpp)按`TaskPlanner`给出的颜色顺序循环三次，调用[RawPickupRuntimeImpl.h](../lib/RawPickupRuntime/RawPickupRuntimeImpl.h)中的`pickRecognizedMaterial()`，每次完成后先放入本件车载槽，才处理下一件。
-
-每批重新建立首件参考：M7先到识别深度22.5mm，利用视觉偏差调整M5/M6，圆心稳定后记录本批参考坐标，再等待所需颜色进入抓取窗口。后续物料复用该坐标，适应转盘把物料依次送入抓取位置。目标颜色满足条件后，M7下降到65mm、闭爪、抬升、存盘。
-
-主控侧原料颜色帧为`AA dx dy color BB`，`dx/dy`为有符号8位偏差。视觉修正根据当前M7指令深度计算像素比例，不是直接把像素当作毫米。
-
-整车还会在去原料区途中提前下降M7；首次承接该高度时避免重新抬高或错误清零。当前原料识别最长等待120秒/件，缺少总比赛时间预算时，单件就可能消耗大部分3分钟比赛时间。
-
-## 10. 数字区定位、取回和第二批码垛
-
-[DigitAreaRuntimeImpl.h](../lib/DigitAreaRuntime/DigitAreaRuntimeImpl.h)首次识别数字2和3，然后在机械臂平面坐标中预测数字1：
-
-```text
-r = 机械臂零长度 + M6伸长量
-P = (r*cos(M5角度), r*sin(M5角度))
-P1 = 2*P2 - P3
-```
-
-再换算回M5角度和M6伸长，叠加[Digit1PredictionConfig.h](../include/Digit1PredictionConfig.h)中的场景补偿。这个算法利用附件图3中三个圆心共线、等距的结构。不能直接平均M5角度和M6伸长，因为它们属于极坐标。
-
-数字帧为`AC dx dy digit BC`。当前普通数字识别容差2px、连续2帧、超时30秒；持续找不到目标数字时，M6每隔1000ms交替搜索一次，当前步长290个0.1mm，即29mm，并受行程限制。
-
-[DigitAreaTask.cpp](../lib/FinalTask/DigitAreaTask.cpp)在粗加工区先从槽1、2、3依次取出并按本批位置放置，全部完成后按相同物料顺序取回原槽。第一批粗加工保存三个位姿，第二批粗加工只重新识别数字2并作整体平移补偿。
-
-第一批暂存放置后保存实际平面目标，包括该动作独立的M5/M6偏移。第二批暂存在第一批2号环附近识别底层物料圆心，求出：
-
-```text
-ΔP = 本次2号环位置 - 首批2号环位置
-本次1/3号环位置 = 首批1/3号环位置 + ΔP
-```
-
-随后按任务码的同色映射放三件。`targetColors`参数在当前函数内被显式忽略，第二批暂存不逐件按颜色筛选。2号环对准使用3px容差、连续4帧、15秒超时；识别失败则返回错误。
-
-单点只能估计平移，不能估计两次停车的旋转差。离锚点150mm的位置若有2°朝向差，旋转造成的偏移约为`150*sin(2°)=5.2mm`，这是几何估算，不是实测结果。暂存到站又跳过IMU校准，因此该方案依赖两次停车方向足够一致。
-
-## 11. 调参入口和当前实际值
-
-| 配置文件 | 主要职责 |
-|---|---|
-| `RobotConfig.h` | 启动键、屏幕和公共串口配置 |
-| `RouteConfig.h` / `MoveByPosition.cpp` | 节点顺序、地图、终点 |
-| `MotionConfig.h` / `MoveByPosition.h` | 底盘速度、IMU、脉冲标定和驱动引脚 |
-| `ArmActionConfig.h` | 按抓取、存盘、放置、码垛、识别、复位分别配置动作 |
-| `ArmConfig.h` | 机械臂公共约束及动作参数别名 |
-| `Digit1PredictionConfig.h` | 数字1预测的场景补偿 |
-| `VisionConfig.h` | 功能开关、数字搜索、补光协议 |
-| `OpsChassisTestConfig.h` / `OpsChassisTestRoute.h` | 独立OPS控制与测试地图 |
-
-当前`ArmActionConfig.h`中的M7深度如下，均为相对高位零点向下的指令深度：
-
-| 动作 | 配置值 | 毫米 |
-|---|---|---|
-| 原料识别 | 225 | 22.5 |
-| 原料夹取 | 650 | 65 |
-| 原料放入车载盘 | 320 | 32 |
-| 从车载盘夹取 | 345 | 34.5 |
-| 地面夹取 | 1430 | 143 |
-| 粗加工/首批暂存放置 | 1400 | 140 |
-| 普通数字识别 | 1300 | 130 |
-| 第二批暂存圆心识别 | 1100 | 110 |
-| 第二批码垛放置 | 750 | 75 |
-
-识别高度、放置深度、夹取深度分别配置；第二批识别110mm与码垛75mm也互相独立。不要按旧文档中的“统一减55mm”推导当前码垛深度。
-
-`MotionScope`通过作用域临时选择动作参数，退出和提前返回时恢复上一组。当前多组`TIME_COEFFICIENT=0.7`，等待一般乘系数，速度除系数、加速度除系数平方；额外等待和部分舵机时间仍有单独语义。TTL加速度最终还受协议8位范围限制，配置中的900不能直接当成设备收到的900。
-
-配置中的`WORK_M5_ANGLES/WORK_M6_LENGTHS`不能仅凭名称认定被正式任务使用；当前`moveArmToWorkArea()`主要处理收纳和访问次数，没有把这两个数组逐项下发。
-
-## 12. 独立 OPS 闭环测试的意义
-
-`opschassistest`入口为[src/tests/OpsChassisTest.cpp](../src/tests/OpsChassisTest.cpp)，核心位于[OpsControlCore.h](../lib/OpsChassisTestRuntime/OpsControlCore.h)和[OpsChassisTestRuntime.cpp](../lib/OpsChassisTestRuntime/OpsChassisTestRuntime.cpp)。环境通过`chain+`及`lib_ignore`隔离旧底盘、旧OPS9、机械臂和整车任务。
-
-它解析28字节OPS帧：`0D 0A + 6个小端float32 + 0A 0D`，字段顺序为`yaw, roll, pitch, x, y, wz`。经过设备单位、轴方向、安装位置补偿，再将按键时的实测位姿对齐到地图起点。默认单位只是配置假设，需要与所接设备核对。
-
-控制链为：OPS实测位置/航向→目标误差→限速P控制→加速度限制→车体速度→麦轮速度→`setSpeed/runSpeed`。控制周期20ms，到位要求位置8mm、航向1.5°内、连续5个新帧并持续200ms。
-
-该测试运行启停区1的两批完整路线，两批共用独立地点坐标。它具备OPS断流300ms、无进展、数据突跳、控制循环超时、单点/总时限等保护；PB9运行期间可以停止。总时限600秒服务于低速地图测试，不是比赛3分钟限制。
-
-该环境证明项目已有位置闭环的独立实现，不能证明默认整车已经采用OPS，也不能替代随机障碍物检测。旧`ops9`文件存在，同样不能作为主流程位置闭环的证据。
-
-## 13. 需要优先关注的实现缺口
-
-1. **比赛功能未闭合**：正式调用路径未见随机避障、车体越界约束、抓取/放置正确次数统计；`FINISHED`只切换`count`页。屏幕工程未提供，无法据此断言屏幕内部做了什么，但固件侧没有对应统计链路。
-2. **到位与成功判据不足**：底盘以脉冲执行结束作为完成；部分机械臂动作以固定时间判断；夹爪关闭和释放后未见独立的物料成功确认。应分别记录动作尝试、实际抓取、实际放置和槽位占用。
-3. **数字对准存在宽松兜底**：`alignExpectedDigit()`只要见过目标数字，即使没有达到居中稳定条件，30秒超时仍记录当前位置并返回true。它在正式数字2/3定位中被调用，可能把“见过数字”当成“定位完成”。
-4. **码垛依赖首批实际成功**：同色目标由二维码推算，第二批圆心对准不检查颜色；首批漏放、错色或明显偏移不能仅靠计划坐标解决。单点耦合还不能补偿停车角度差。
-5. **错误重试不是按件续做**：`ARM_ERROR`按当前区域重新进入批任务，原料函数从`i=0`开始并清除本批参考，没有持久保存本批第几件已完成。部分成功后的重试可能重复抓取、放置或覆盖槽位状态。
-6. **时间与失联处理不足**：扫码搜索可以反复执行，航向校准达到局部限制后重新计数；没有比赛总时限，`imuReady`也没有超时失效机制。IMU断流后可能使用旧角度或停在校准等待中。
-7. **正式PB9不是通用停止键**：正式`onStartClick()`仅在待启动或区域错误时受理，运行中不会像OPS测试那样触发停止；阻塞任务期间顶层按键轮询也不能持续进行。
-8. **初始化状态显示可能误导**：`ARM_INITIALIZE`中即使`arm.begin()`返回false，仍会发出`ARM OK - READY`并回到等待状态；但启动条件又要求`armHardwareReady`。需要把显示状态与实际初始化结果对应起来。
-9. **校验和文档维护滞后**：解析器接受规则未定义的颜色，未检查位置排列；旧文档和测试还保留过时的取回顺序、微调次数及高度参数。
-
-这些是静态调用路径和本次检查支持的判断，不代表已观察到实车发生对应故障。
-
-## 14. 本次验证结果
-
-已完成两个主要环境的编译及链接：
-
-```powershell
-pio run -e stm32h750 -e opschassistest
-```
-
-结果：**2个环境均SUCCESS**。首次运行因共享PlatformIO目录锁文件无写权限失败，之后在临时目录使用独立Core元数据并引用已有工具包完成构建，未修改项目配置。生成了对应`.pio/build/<环境>/firmware.bin`；未烧录或驱动硬件。其余独立硬件测试环境本次未逐一编译。
-
-运行项目已有检查：
-
-```powershell
-python -m unittest discover -s tests -p 'test_*.py' -v
-```
-
-结果：**7项，4项通过，3项失败**。OPS编译契约检查通过；失败均来自机械臂参数断言与当前文件不一致：
-
-| 参数 | 当前源码 | 测试期望 |
-|---|---|---|
-| `RawToStorage::M7_POSITION_TENTH_MM` | 320 | 345 |
-| `GroundPick::M7_POSITION_TENTH_MM` | 1430 | 1400 |
-
-这些差异影响3个测试用例。仅凭失败无法判断是实机调参正确而测试未更新，还是参数应回退；本次保留现值并如实记录。OPS测试是编译期契约和汇编结果检查，不是实际设备回放或实车闭环测试。
-
-建议后续先确认现行高度标定并同步测试，再建立任务统计和按件进度状态；底盘方面先验证独立OPS环境的单位、方向和全路线，再评估接入正式任务。随机避障与灰道约束仍需单独设计，不能由OPS定位自动获得。
-
-## 15. 推荐源码阅读顺序
-
-1. `platformio.ini`、`src/main.cpp`：确定构建入口。
-2. `RobotApp.cpp`中的`RobotApp_Setup/RobotApp_Loop`：理解状态和触发条件。
-3. `TaskPlanner.cpp`：手算一组二维码到颜色、槽位、目标环的映射。
-4. `RouteConfig.h`、四套地图、`Chassis.cpp`：跟踪一次跨区移动。
-5. `FinalTask/RawPickupTask.cpp`和`RawPickupRuntimeImpl.h`：跟踪单件原料从识别到入盘。
-6. `FinalTask/DigitAreaTask.cpp`、`DigitAreaRuntimeImpl.h`和`StorageRuntimeImpl.h`：跟踪定位、放置、取回与码垛。
-7. `ArmActionConfig.h`与`Digit1PredictionConfig.h`：辨别哪些值用于哪个动作。
-8. `OpsChassisTestRuntime`：比较实际位置闭环与默认脉冲位移控制的区别。
+`tests/grid_chassis_contract.cpp` 检查网格与路径相关契约。`tests/test_raw_material_memory.py` 和 `tests/test_ops_control.py` 分别覆盖颜色记忆、OPS 帧及控制逻辑。软件构建和契约只验证程序行为与配置关系，最终停车、夹取和放料落点以实车为准。

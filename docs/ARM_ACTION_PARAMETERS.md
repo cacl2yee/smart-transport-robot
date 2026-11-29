@@ -1,121 +1,85 @@
-# 机械臂动作独立参数
+# 机械臂与储料盘参数
 
-取放动作统一在 `include/ArmActionConfig.h` 调整。每个动作都有自己的数值，初始值相同也不互相引用。`ArmConfig.h` 中保留硬件布局、行程下限及整车接口别名；运行库中的 `Config::*` 为兼容名称，不再作为第二份调参入口。
+正式作业以 [ArmActionConfig.h](../include/ArmActionConfig.h) 的各动作组为入口。黑色物料有独立的取料、入盘、取盘、放置和夹回参数。先确定出问题的动作，再改该动作读取的配置。
 
-## 按动作选择参数组
+## 单位与轴
 
-下表名称前均加 `ArmActionConfig::`。
-
-| 参数组 | 使用场景 | M7当前目标（0.1mm） |
+| 名称 | 作用 | 命令单位 |
 |---|---|---|
-| `RawPick` | 原料转盘最高位识别，确认颜色后直接下降夹取 | 识别0（固定最高位）；夹取650 |
-| `RawToStorage` | 原料夹起后放进储料盘 | 放置345 |
-| `StoragePick` | 从储料盘夹取，整车及PickStorageTest | 夹取345 |
-| `GroundPick` | 粗加工区从地面取回物料 | 接近1300；夹取1400 |
-| `GroundPlace` | 放到粗加工区地面，及PutTest独立放置 | 放置1400 |
-| `TemporaryPlace` | 第一轮暂存区平放 | 放置1400 |
-| `TemporaryStack` | 第二轮暂存区码垛放置 | 放置750 |
-| `GroundToStorage` | 地面取回后放进储料盘 | 放置345 |
-| `StoragePlaceTest` | 独立StorageTest放置 | 放置345 |
-| `DigitScan` | 粗加工和第一轮暂存数字识别、途中预下降 | 识别1300 |
-| `TemporaryScan` | 第二轮暂存只识别2号环物料圆心、途中预下降 | 识别1100 |
-| `Reset` | 数字区复位、通用轴控制 | 高位0 |
-| `RawReset` | 原料区离场复位 | 高位0 |
+| M5 | 机械臂底座 | 0.1°。例如 `-1100` 为 −110°。 |
+| M6 | 水平伸缩 | 0.1 mm。正值向外伸，`300` 为 30 mm。 |
+| M7 | 升降 | 0.1 mm。高位为 0，`630` 表示向下 63 mm。 |
+| ID4 | 夹爪旋转舵机 | 绝对角度 °。开爪、闭爪、松料分别调。 |
+| ID5 | 储料盘绝对角度舵机 | 圈内位置 °，速度指令 °/s。 |
 
-`StoragePlaceTest` 单独保留，是因为原测试与整车回存的松爪角度、等待本来就不同。调试整车地面回存应修改 `GroundToStorage`，不能用StorageTest的值代替。原料区松爪角度为-50°、地面回存为-42°，本次均保持原值。
+[ArmConfig.h](../include/ArmConfig.h) 中 `M5_WORK_ANGLE=0` 是工作零位，`M5_STOW_ANGLE=1450` 和 `M6_START_EXTENSION_TENTH_MM=700` 控制选区后的准备姿态。M6 公共负向限位为 `M6_MIN_POSITION_TENTH_MM=-60`（−6 mm）。原料区正向上限 157 mm 在 [RawMaterialPositionConfig.h](../include/RawMaterialPositionConfig.h)，数字区和取盘后端的 `HORIZONTAL_MAX_POSITION=1700` 在 [StorageRuntimeImpl.h](../lib/StorageRuntime/StorageRuntimeImpl.h)。M5 后端的软件范围是 −180° 到 345°，实机可用范围取决于装配和周围净空。
 
-## 每组的运动参数
+## 普通物料各动作的入口
 
-每组都独立声明以下参数，动作函数进入时选择本组，退出或提前返回时恢复原参数组。M5/M6以及安全抬升动作也读取当前组，避免只分开M7高度而仍共用速度。
+以下数值以当前分支为例。每个动作组选用自己的速度、夹爪角度和等待。
 
-| 参数 | 单位与作用 |
+| 动作 | 参数组 | 常用调节点与当前值 |
+|---|---|---|
+| 原料盘夹取 | `RawPick` | `M7_PICK_POSITION_TENTH_MM=630`。可选邻位各自用 `M7_PICK_PREVIOUS_POSITION_TENTH_MM`、`M7_PICK_NEXT_POSITION_TENTH_MM`，均为 430。 |
+| 原料区放入储料盘 | `RawToStorage` | `M7_POSITION_TENTH_MM=380`，ID5 速度 200°/s，松爪 −50°。 |
+| 从储料盘取出 | `StoragePick` | `M7_POSITION_TENTH_MM=400`，ID5 速度 200°/s，张爪 −42°。 |
+| 暂存区放到地面 | `GroundPlace` | `M7_POSITION_TENTH_MM=1440`，松爪 −80°。 |
+| 暂存区从地面取回 | `GroundPick` | M6 先到位，M7 先下到 `M7_APPROACH_POSITION_TENTH_MM=1300`，再到 `M7_POSITION_TENTH_MM=1470` 闭爪。 |
+| 从暂存区回存 | `GroundToStorage` | 入盘 M7 深度 38 mm，ID5 速度 200°/s，松爪 −42°。 |
+| 粗加工区第一层 | `TemporaryPlace` | M7 深度 144 mm。代码沿用 `Temporary` 命名。 |
+| 粗加工区第二层 | `TemporaryStack` | M7 深度 80 mm，使用第一层落点作为平面基准。 |
+| 驶离工作区 | `RawReset` / `Reset` | 原料区用 `RawReset`，数字区用 `Reset`。ID5 回避让角的参数在 `StorageRuntimeImpl.h`。 |
+| 独立放盘测试 | `StoragePlaceTest` | `storagetest` 的 M7 深度 50.8 mm，ID5 速度 400°/s。 |
+
+`RawToStorage`、`StoragePick`、`GroundToStorage` 分别有一套三槽位姿。三套普通件配置当前使用相同的基础标定值，可以分动作修改。
+
+| 参数 | 1 号 | 2 号 | 3 号 |
+|---|---:|---:|---:|
+| `ID5_SLOT_ANGLES_DEG` | −79° | −5° | 78° |
+| `M5_SLOT_ANGLES_TENTH_DEG` | −1080 | −1100 | −1090 |
+| `M6_SLOT_POSITIONS_TENTH_MM` | 0 | −20 | −20 |
+
+调 ID5 使对应槽旋到进入位置，再用同动作的 M5/M6 对齐槽中心。原料每件入盘后先抬升 M7、收 M6、让 M5 回工作零位，再依据下一件目标槽提前转 ID5。提前转槽继续读取下一件所属入盘组的 `ID5_SPEED`。普通入盘动作使用 `RawToStorage::M6_RETRACT_VELOCITY`、`M6_RETRACT_ACCELERATION`、`M6_RETRACT_SETTLE_MS` 标定收臂。
+
+功能区退出的 ID5 初始角由 [StorageRuntimeImpl.h](../lib/StorageRuntime/StorageRuntimeImpl.h) 的 `STORAGE_INITIAL_ANGLE`（−91°）决定。速度用 `STORAGE_SERVO_SPEED`（200°/s），停稳用 `STORAGE_RESET_SETTLE_MS`（500 ms）。调慢 ID5 后同时检查实际回位所需时间。
+
+## 数字区开环放置
+
+`stm32h750grid` 和 `stm32h750` 在 [DigitAreaTask.cpp](../lib/FinalTask/DigitAreaTask.cpp) 的 `makeOpenLoopDigitPoses()` 建立目标。这里沿用 [ArmActionConfig.h](../include/ArmActionConfig.h) 的 `DigitScan` 命名来读取原预伸长参数。
+
+| 位置或动作 | 调参入口 | 当前规则 |
+|---|---|---|
+| 2 号地面位 | `DigitScan::M6_INITIAL_POSITION_TENTH_MM` | M5 工作零位，M6 为 300（30 mm）。 |
+| 3 号地面位 | `DigitScan::DIGIT3_M5_OFFSET_TENTH_DEG` | 相对 2 号位转 −45°。 |
+| 3 号的伸长量 | `TEMPORARY_SIDE_M6_EXTENSION_TENTH_MM` 或 `COARSE_SIDE_M6_EXTENSION_TENTH_MM` | 对应暂存、粗加工。当前各加 360（36 mm），基础目标合计 66 mm。 |
+| 1 号地面位 | [Digit1PredictionConfig.h](../include/Digit1PredictionConfig.h) | 由 2、3 的 M5/M6 转成平面坐标，计算 `P1=2*P2-P3`，转回关节坐标再叠加选区、本作业区的补偿。 |
+| 单数字位放置微调 | 相应放料组的 `M5_TARGET_OFFSETS_TENTH_DEG`、`M6_TARGET_OFFSETS_TENTH_MM` | 数组按数字 1、2、3 排列。 |
+| 暂存地面取回 | `GroundPick` 的 M5/M6 偏移及两段 M7 深度 | 以当轮实际下发的放料坐标为基准。 |
+| 粗加工第二层 | `TemporaryStack` | 沿用第一层记录的下发坐标，并应用叠放组的微调和高度。 |
+
+开环放料直接使用上述位置和动作偏移。相机 Y 补偿、数字识别后的额外 M6 伸长以及第二轮底层圆心校正对应视觉流程。若三个位置整体偏移，先校对停车点与车头角度。若只有一个数字落点偏，再调该位的放置偏移。修改 2、3 号基础值也会改变 1 号推算值。
+
+## 黑色物料
+
+任务码用大写 `X`，储料盘用 2 号槽。各配置中的 M5/M6/M7 位置仍为 0.1°、0.1 mm。
+
+| 动作 | 配置与当前值 |
 |---|---|
-| `TIME_COEFFICIENT` | 时间系数，当前0.7；必须大于0，建议先维持原值 |
-| `M5_MAX_SPEED_PPS` | M5最高脉冲速度，step/s |
-| `M5_ACCELERATION_PPS2` | M5脉冲加速度，step/s² |
-| `M6_VELOCITY` | M6协议速度，时间缩放后仅保留16位协议字段边界65535 |
-| `M6_ACCELERATION` | M6协议加速度档位，时间缩放后限制在1..255以符合8位协议字段 |
-| `M6_SETTLE_MS` | M6命令后的固定运动等待，乘时间系数 |
-| `M7_LIFT_VELOCITY` | 本动作抬升M7的协议速度 |
-| `M7_LIFT_ACCELERATION` | 本动作抬升M7的协议加速度 |
-| `M7_SETTLE_MS` | M7命令后的固定运动等待，乘时间系数 |
+| 原料高位识别后抓黑色 | [BlackPickupTestConfig.h](../include/BlackPickupTestConfig.h) 的 `M7_PICK_POSITION_TENTH_MM=530`，张爪 −80°、闭爪 −14°，闭爪命令 170 ms。 |
+| 黑色入盘或从地面回存 | 同文件 `Place`，ID5 −5° / 200°/s，M5 −110°，M6 −2 mm，M7 下探 45 mm。 |
+| 网格整车从 2 号槽取黑色 | [BlackDigit2TestConfig.h](../include/BlackDigit2TestConfig.h) 的 `TrayPick`，ID5 −5° / 200°/s，M7 下探 30 mm。 |
+| 网格整车黑色地面放置 | 同文件 `Place`，M7 下探 126 mm。开环起始 M6 读取 `Scan::M6_INITIAL_POSITION_TENTH_MM`，当前 30 mm。 |
+| 黑色从地面夹回、第二层叠放 | [BlackMaterialConfig.h](../include/BlackMaterialConfig.h) 的 `DigitPick`（最终下探 129 mm）和 `DigitPlace::STACK_M7_DEPTH_TENTH_MM`（62 mm）。网格叠放组合在 `GridDigit::STACK_PLACE`。 |
+| 固定节点整车从 2 号槽取黑色及放置 | [BlackMaterialConfig.h](../include/BlackMaterialConfig.h) 的 `TrayPick`（取盘下探 39 mm）与 `DigitPlace`。 |
 
-原料夹起后、M7已升高、转向储料盘前的M6收回使用 `RawToStorage` 内独立的三项参数：
+`blackpicktest` 验证从原料盘抓黑色入 2 号槽。测试 `blackdigit2test` 先用相机对准数字 2，再取出 2 号槽的黑色物料并放到地面。该测试的相机 X/Y 增益、稳定帧、搜索步长和识别 M7 高度在 `BlackDigit2TestConfig::Scan`。
 
-| 参数 | 当前值 | 作用 |
-|---|---|---|
-| `M6_RETRACT_VELOCITY` | 7200 | 收回协议速度，原6000，提高20% |
-| `M6_RETRACT_ACCELERATION` | 110 | 收回协议加速度，原100 |
-| `M6_RETRACT_SETTLE_MS` | 270ms | 收回后的运动等待，原300ms |
+## 速度、夹爪和等待怎么调
 
-这三项仍使用 `RawToStorage::TIME_COEFFICIENT` 缩放；当前系数0.7时等待约189ms。`RawToStorage::M6_VELOCITY` 等通用项继续用于盘位伸出，视觉补偿使用 `RawPick` 运动参数。
+- M5 的 `M5_MAX_SPEED_PPS`、`M5_ACCELERATION_PPS2` 以步进脉冲每秒及每秒平方配置。抖动或到位偏差优先核对机械阻力和加速度。
+- M6 的 `M6_VELOCITY`、`M6_ACCELERATION` 和 M7 的 `M7_LIFT_*`、`M7_DOWN_*` 沿用 TTL 驱动器速度、加速度命令单位。加速度下发时限幅至 0～255。动作后的固定等待由 `M6_SETTLE_MS`、`M7_SETTLE_MS` 分开设置。
+- `TIME_COEFFICIENT` 对采用相位换算的参数生效。等待乘系数，速度除以系数，加速度除以系数的平方。直接 `delay` 的额外等候、部分夹爪命令使用原始毫秒值，按对应参数注释确认。
+- 普通取料的 `GRIPPER_CLOSE_TIME_MS` 调 ID4 闭合命令时长，`AFTER_GRIPPER_CLOSE_MS` 调发出闭合命令到抬升前的等待。抓不牢先检查夹合物料时的角度、功率与停稳，再调速度。两套黑色测试分别调 `GRIPPER_CLOSE_TIME_MS` 或 `TrayPick::CLOSE`。
+- 放下工件时查 `M7_POSITION_TENTH_MM`、`EXTRA_M7_TRAVEL_WAIT_MS`、`BEFORE_RELEASE_MS` 与 `GRIPPER_RELEASE_ANGLE_DEG`。先把释放位置调平，再调松爪时间和抬升前停留。
 
-原料旧代码将100000写入uint16_t，实际得到34464；将300写入uint8_t，实际得到44。M5速度和加速度已取消60000软件上限，分别按本动作配置值除以时间系数、时间系数的平方后直接下发给AccelStepper。M6/M7的TTL速度也已取消60000软件上限，时间缩放后仅保留1..65535的16位协议字段范围；加速度档位仍保留1..255的8位协议字段范围，防止超范围转换后回绕。修改主控无法让现有1字节加速度字段表示大于255的档位。协议字段范围不代表驱动器允许的最高转速，实际合法范围需按驱动器型号和固件确认。这里的速度和加速度是缩放前参数。
-
-## 高度与槽位坐标
-
-M7深度均从软件高位零点向下计，750表示下降75mm。增大表示下降更深，不是离地更高。不同动作的深度不再由其他动作计算，例如 `GroundPick::M7_POSITION_TENTH_MM` 和 `GroundPlace::M7_POSITION_TENTH_MM` 都写1400，但互不影响；放置深度也不再写成“识别深度+100”。
-
-`RawToStorage`、`StoragePick`、`GroundToStorage`、`StoragePlaceTest` 各自拥有：
-
-| 参数 | 意义 |
-|---|---|
-| `ID5_SLOT_ANGLES_DEG[3]` | 1/2/3号槽对应的ID5储料盘角度，degree |
-| `M5_SLOT_ANGLES_TENTH_DEG[3]` | 三个槽对应的M5底座角度，0.1 degree |
-| `M6_SLOT_POSITIONS_TENTH_MM[3]` | 三个槽对应的M6位置，0.1mm；仍受公共行程限制 |
-| `ID5_SPEED` | 本动作转动储料盘的舵机速度 |
-| `M7_POSITION_TENTH_MM` | 本动作夹取或放置深度 |
-| `M7_DOWN_VELOCITY` / `M7_DOWN_ACCELERATION` | 本动作下降速度和加速度 |
-
-地面的M5/M6目标由视觉坐标或第二轮耦合坐标提供，`GroundPick`、`GroundPlace`、`TemporaryPlace`、`TemporaryStack` 还可通过 `M5_TARGET_OFFSETS_TENTH_DEG[3]`、`M6_TARGET_OFFSETS_TENTH_MM[3]` 各自增加机械校准量。三个值依次对应1/2/3号环，默认均为0。第一轮暂存保存包含该组偏移的实际放置目标，供第二轮单点耦合使用。
-
-## 夹爪和等待
-
-夹取动作使用自己的 `GRIPPER_OPEN_*` 和 `GRIPPER_CLOSE_*`，放置动作使用自己的 `GRIPPER_RELEASE_*`。后缀 `ANGLE_DEG`、`TIME_MS`、`POWER_MW` 分别表示角度、命令时长和功率。
-
-- `RawPick::GRIPPER_OPEN_TIME_MS` 为原 `openMax()` 的300ms，不乘时间系数；该命令功率仍为0。
-- 地面三组放置的 `GRIPPER_RELEASE_TIME_MS` 同样保留原 `openMax()` 的300ms直接命令，功率为0。
-- 储料盘夹取、地面夹取的张爪/闭爪时长，以及两条储料盘放置路径的松爪时长，乘本动作时间系数。
-- `GRIPPER_OPEN_SETTLE_MS`、`AFTER_GRIPPER_CLOSE_MS`、`AFTER_RELEASE_MS` 乘本动作时间系数。
-- `BEFORE_GRIPPER_CLOSE_MS`、`BEFORE_RELEASE_MS`、`EXTRA_M7_TRAVEL_WAIT_MS` 保持原有直接毫秒等待；原料到位查询 `M7_ARRIVAL_TIMEOUT_MS` 也不缩放。
-- `RawPick::SECOND_ROUND_ENTRY_OPEN_*` 独立控制第二轮原料区入场张爪，不跟随正常闭爪时间变化。
-- `RawToStorage::POST_PICK_HIGH_HOLD_MS` 控制原料夹起后、入盘前的高位短暂停留。
-
-夹爪功率0沿用原舵机库的命令语义，未改成其他功率值。物料夹取和放置仍遵循原有安全顺序：旋转M5/ID5前先抬高M7、收回M6。地面夹取后的同一次抬升移到夹取函数末尾，使用 `GroundPick` 的抬升参数；随后的回存函数看到已在高位，会跳过重复抬升。
-
-## 识别参数
-
-`RawPick` 的视觉增益、首件稳定阈值和等待参数集中在本组；`MATERIAL_SEARCH_TIMEOUT_MS=0` 表示原料识别/抓取不限时，两组邻位的 `RawMaterialPositionConfig.h::SEARCH_TIMEOUT_MS` 同样设为0。`DigitScan` 与 `TemporaryScan` 分别有独立的视觉增益、容差、稳定帧数、等待、超时和M7识别速度。第二轮暂存仍只识别2号环，三件按原任务顺序码垛。改变识别参数不会改变独立的夹取或放置深度。
-
-首次建立原料参考坐标的M6上限单独在 `RawMaterialPositionConfig.h::FirstReference::M6_MAX_POSITION_TENTH_MM` 设置，当前700（70mm）；邻位固定后使用原料区独立的总行程上限。
-
-原料区的 `RawPick::M7_SCAN_POSITION_TENTH_MM` 固定为 0，首件 M5/M6 对准与后续等颜色均在最高位进行。确认目标后，M7 根据实际到达的固定工位选择下降深度，速度和加速度使用 `M7_PICK_VELOCITY`、`M7_PICK_ACCELERATION`。
-
-现在位用 `M7_PICK_POSITION_TENTH_MM`，上一个用 `M7_PICK_PREVIOUS_POSITION_TENTH_MM`，下一个用 `M7_PICK_NEXT_POSITION_TENTH_MM`。单位均为 0.1 mm，正值表示从最高位向下的深度。
-
-物理标定数据（相机安装高度、机械臂零臂长）、引脚、轴方向和行程限位不属于每次取放的动作参数，继续按原硬件配置管理。
-
-## 识别2、3推算1的独立补偿
-
-数字 1 的预测补偿参数在 `include/Digit1PredictionConfig.h`。整车按屏幕选择的启停区读取对应作业区的参数。
-
-| 参数组（前缀 `Digit1PredictionConfig::`） | 生效场景 | M5 / M6 初始值 |
-|---|---|---|
-| `Zone1::Coarse` | 启停区 1 的粗加工区 | -25 / 35 |
-| `Zone1::Temporary` | 启停区 1 的暂存区 | -25 / 35 |
-| `Zone2::Coarse` | 启停区 2 的粗加工区 | -25 / 35 |
-| `Zone2::Temporary` | 启停区 2 的暂存区 | -25 / 35 |
-| `Showcase` | 展示放置与夹回 | -25 / 35 |
-| `PutTest` | 独立放料测试 | -15 / 27 |
-
-每组的 `M5_COMPENSATION_TENTH_DEG` 单位为 0.1°，例如 -25 表示角度减小 2.5°。`M6_COMPENSATION_TENTH_MM` 单位为 0.1 mm，例如 35 表示向外伸长 3.5 mm。
-
-先将视觉记录的2、3号位转换到平面坐标，按`P1 = 2*P2 - P3`推算1号，再转换回M5/M6，叠加所选组的补偿，最后检查限位。2、3号位不叠加这组补偿。各动作已有的 `M5_TARGET_OFFSETS_TENTH_DEG[3]`、`M6_TARGET_OFFSETS_TENTH_MM[3]` 在取放时另行叠加，仍可分别调整。
-
-粗加工区夹回使用已经补偿的记录姿态。第二轮粗加工和暂存区的单点耦合使用第一轮记录的坐标。展示每轮重新识别数字 2、3，并读取 `Showcase` 组。
-
-## 验证与调参示例
-
-储料盘夹取深度由345改为330，只改 `StoragePick::M7_POSITION_TENTH_MM`。原料入盘和地面回存仍分别读取自己的345。粗加工地面放置由1400改为1380，只改 `GroundPlace::M7_POSITION_TENTH_MM`；地面夹取、两轮暂存和数字识别保持各自的值。
-
-配置检查运行 `python tests/test_arm_action_parameters.py`。检查通过交叉编译断言验证单组参数修改不会传播到其他组，并利用编译器对纯函数的常量折叠检查嵌套及提前返回时的参数恢复；不连接或驱动机器人。整车和十个独立入口仍需用PlatformIO编译，实际位置和运动效果需在实机上确认。
+独立视觉测试的查找深度和容差见 `DigitScan`，相机 Y 修正及搜索时间见 [VisionConfig.h](../include/VisionConfig.h)。调试顺序可按 **单槽取放 → 原料单件 → 数字区单点 → 整车两轮** 逐步核对。
