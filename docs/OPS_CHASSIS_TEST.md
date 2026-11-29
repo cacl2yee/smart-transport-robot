@@ -1,4 +1,4 @@
-# 启停区1地图：OPS可选反馈底盘测试
+# 启停区 1 的 OPS 可选反馈底盘测试
 
 环境名称：`opschassistest`。本环境只初始化底盘四轮、OPS串口、PB9、调试串口及TJC屏幕输出，现有整车任务、机械臂、扫码模块和IMU均不初始化。默认环境仍为`stm32h750`。
 
@@ -17,7 +17,7 @@
 | `lib/OpsChassisTestRuntime/OpsControlCore.h` | 数据解析、坐标变换、脉冲位姿估算、OPS校正、位置控制和保护逻辑 |
 | `tests/ops_control_contract.cpp`、`tests/test_ops_control.py` | 无硬件的编译期回归检查 |
 
-本环境不调用`RobotApp`、`Chassis`、`MoveByPosition`或旧`ops9`模块，不引用正式任务的`MotionConfig.h`、`RobotConfig.h`、`ArmActionConfig.h`和路线表。地图坐标独立复制现有`MoveSquenceStart1Round1`，两轮都使用这套坐标；路线顺序沿用`RouteConfig::ROUTE`。后续修改测试地图不会影响正式地图。`platformio.ini`为此环境排除了旧任务库，仅使用独立测试运行库与已有AccelStepper底层库。没有修改既有任务实现代码或参数。
+本环境由 `OpsChassisTestRuntime`、`OpsControlCore` 和 AccelStepper 执行独立路线。`platformio.ini` 将相关整车任务库排除。两轮都使用 `OpsChassisTestRoute.h` 的独立地图，顺序为原料区 → 粗加工区 → 暂存区。整车网格车的障碍输入和路线规划在对应环境中验证。正式整车的流程和调参另见 [整车架构](ARCHITECTURE.md) 与 [网格底盘](GRID_CHASSIS_TEST.md)。
 
 仅在本环境启用nano库浮点打印，串口收发缓冲设为256字节，便于读取浮点坐标并检测192字节以上的接收积压；这些编译宏不影响其他环境。
 
@@ -47,7 +47,7 @@ pio run -e opschassistest -t upload
 pio device monitor -e opschassistest
 ```
 
-测试固件输出为`.pio/build/opschassistest/firmware.bin`。上传沿用项目既有CMSIS-DAP/SWD方式，运行上传命令会替换主控内的固件；本次开发只编译，不自动烧录。
+测试固件输出为 `.pio/build/opschassistest/firmware.bin`。上传使用项目配置的 CMSIS-DAP/SWD 命令。
 
 ## 默认操作（不需要串口输入）
 
@@ -134,7 +134,7 @@ pio device monitor -e opschassistest
 
 前两段保持90°。其余段先原地对准下一条直线，再保持该航向平移；通常选择转角较小的前进或倒车方案。离开三个折线拐点时固定选择倒车航向，对应当前地图上的顺时针主转向。闭环可以小幅横向纠偏，避免累计偏离直线。
 
-在测试环境中，原料、粗加工、暂存和最终停车均单独校准到表中航向；正式任务的暂存/终点航向处理保持原样。拐点和中心等中转点不额外转到表中的名义90°，避免转向后又立刻转回。
+原料、粗加工、暂存和最终停车均单独校准到表中航向。拐点和中心等中转点沿用当前行驶航向，下一段出发时再按路线需要转向。
 
 位置容差、航向容差和各项等待均在测试配置中直接使用指定单位，不使用机械臂时间系数。
 
@@ -153,13 +153,21 @@ pio device monitor -e opschassistest
 
 运动中的调试日志和屏幕命令都分段非阻塞发送；屏幕状态改变时更新，并每500ms刷新一次。OPS读取有每轮字节预算且逐字节穿插脉冲服务。程序没有等待整帧、电机到位或机械臂动作的阻塞循环，也没有`delay()`。
 
-### PB9后不动的已知原因与本次处理
+### PB9 启动与反馈排查
 
 - 原实现需要收到OPS有效帧才允许启动：现上电即`READY`，PB9仅等待驱动器使能稳定后直接启动；缺失OPS时按脉冲估算走完整条路线。
 - generic板默认调试RX与第四轮STEP同为PA1：现将本环境调试串口切到UART4 PC11/PC10，并增加编译期GPIO重复检查。屏幕独立使用USART1 PB15/PB14。
 - 驱动器上电或使能恢复时序不足：每次启动请求自动完成5ms失能复位和100ms使能稳定等待，不阻塞OPS与PB9处理。这是兼容性改进，不能替代驱动器供电。
 - 如果烧录的是默认`stm32h750`环境，上述修改不会生效：应明确使用`pio run -e opschassistest -t upload`。
 - 如果OPS未供电、TX未接主控PB12、未共地、波特率或协议不一致，会显示`456`，但不再阻止底盘启动。驱动器未供电或PB9没有正确接地等问题仍需修复接线。
+
+## 实车标定步骤
+
+1. 先保持底盘静止，核对 `raw` 中的坐标、角度和有效帧序号。移动一段已知距离后检查 `OPS_POSITION_UNIT_TO_MM`、`OPS_SWAP_XY` 和 `OPS_X_SIGN`、`OPS_Y_SIGN`。
+2. 原地逆时针转动，核对 `map` 航向增量。先标定 `OPS_YAW_SIGN` 和 `OPS_HEADING_OFFSET_DEG`。传感器装在车体中心外时，再填写 `OPS_SENSOR_FORWARD_MM`、`OPS_SENSOR_LEFT_MM`。
+3. 以较低速度比较 `456` 状态时的实测距离和脉冲估算，检查四轮 `MOTOR_SIGNS`、`PULSES_PER_MM` 及旋转半径。再接 OPS 观察切到 `123` 后的位姿修正。
+4. 接近目标时有过冲，先看 `POSITION_KP`、`MAX_SPEED_MM_S` 和 `ACCELERATION_MM_S2`；航向反复摆动则看 `HEADING_KP`、`MAX_YAW_DEG_S` 和角加速度上限。按日志中的阶段区分平移误差和到点转向误差。
+5. 两轮都在同一工位停车偏移时，修改 `OpsChassisTestRoute::Map` 中该点的坐标。先复测完整独立路线，再根据正式任务使用的地图另行标定整车。
 
 ## 软件验证范围
 
