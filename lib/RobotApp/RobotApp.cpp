@@ -16,7 +16,6 @@
 #include "TaskPlanner.h"
 #include "ShowcaseRuntime.h"
 #ifdef ROBOT_GRID_CHASSIS
-#include "MaterialColor.h"
 #include "GridChassisTest/Config.h"
 #include "GridChassisTest/PositionConfig.h"
 #include "GridChassisTest/ScreenInput.h"
@@ -140,7 +139,6 @@ uint32_t lastHeadingStableSample = 0;
 bool startFlag = false;
 bool armHardwareReady = false;
 bool armBaseStowed = false;
-bool rawDepartureM7Pending = false;
 uint8_t workAreaVisitCount[3] = {0, 0, 0}; // 原料区、粗加工区、暂存区已进入次数
 bool finishPageShown = false;
 bool startButtonRawState = HIGH;
@@ -608,7 +606,7 @@ void resetArmToWorkZero(RoutePointId areaPoint)
     armBaseStowed = false;
 }
 
-void prepareM7ForNextWorkArea()
+void prepareArmForNextRawArea()
 {
     if (!ENABLE_VISION_PICKUP || !armHardwareReady)
     {
@@ -620,47 +618,10 @@ void prepareM7ForNextWorkArea()
     {
         ++next;
     }
-    if (next == ROUTE_COUNT) return;
-
-    const auto destination = ROUTE[next].point;
-    if (destination == POINT_RAW)
+    if (next < ROUTE_COUNT && ROUTE[next].point == POINT_RAW)
     {
         arm.beginRawAreaTravel();
-        return;
     }
-
-    // 暂存区识别地面数字；粗加工区第二批识别第一层2号环物料圆心。
-    const bool stackingArrival = destination == POINT_COARSE && workAreaVisitCount[1] == 1;
-    bool useBlackScan = false;
-#ifdef ROBOT_GRID_CHASSIS
-    if (!stackingArrival)
-    {
-        const auto area = workAreaIndex(destination);
-        const uint8_t batch = min<uint8_t>(workAreaVisitCount[area], 1);
-        const uint8_t offset = batch * TaskPlanner::ITEMS_PER_BATCH;
-        for (uint8_t i = 0; i < TaskPlanner::ITEMS_PER_BATCH; ++i)
-        {
-            if (qr_int_str[offset + i] == Black)
-            {
-                useBlackScan = true;
-                break;
-            }
-        }
-    }
-#endif
-    arm.beginDigitAreaTravel(
-        stackingArrival,
-        stackingArrival
-            ? ArmConfig::TEMPORARY_SECOND_SCAN_POSITION_TENTH_MM : -1.0f,
-        useBlackScan);
-}
-
-void prepareM7AfterRawDepartureTurn()
-{
-    if (!rawDepartureM7Pending) return;
-    rawDepartureM7Pending = false;
-    Serial.println("RAW DEPARTURE: heading confirmed, prepare M7");
-    prepareM7ForNextWorkArea();
 }
 
 void beginWorkAreaTaskAfterArrival(RoutePointId point);
@@ -676,11 +637,11 @@ bool prepareWorkAreaHardwareOnArrival(RoutePointId point)
     {
         return true;
     }
-    if (arm.prepareDigitAreaOnArrival())
+    if (arm.prepareDigitAreaOnArrival(false))
     {
         return true;
     }
-    Serial.println("WORK AREA ARRIVAL ERROR: ID5 vision avoidance preparation failed");
+    Serial.println("WORK AREA ARRIVAL ERROR: arm controller preparation failed");
     Serial_TJCHMI.print("t1.txt=\"ARMERR\"\xff\xff\xff");
     moveState = ARM_ERROR;
     return false;
@@ -1028,7 +989,6 @@ void finishHeadingCorrection()
     if (headingCorrectionPurpose == STRAIGHT_TRAVEL_DEPARTURE)
     {
         // 当前路点已对准下一条直线；进入下一路点后只允许前进或后退。
-        prepareM7AfterRawDepartureTurn();
         ++routeIndex;
         straightTravelPrepared = true;
         moveState = routeIndex < ROUTE_COUNT ? MOVE_COMMAND : FINISHED;
@@ -1265,11 +1225,6 @@ void RobotApp_Loop()
     case MOVE_WAIT:
     {
         const auto progress = gridNavigator.service(CurrentRad, imuSampleSequence, Current_X, Current_Y);
-        if (progress != GridRobot::Progress::Fault &&
-            (gridNavigator.travelTurnConfirmed() || progress == GridRobot::Progress::Arrived))
-        {
-            prepareM7AfterRawDepartureTurn();
-        }
         if (progress == GridRobot::Progress::Arrived)
             finishRoutePointArrival();
         else if (progress == GridRobot::Progress::Fault)
@@ -1606,7 +1561,7 @@ void RobotApp_Loop()
                                            : "t1.txt=\"TEMP PROCESS\"\xff\xff\xff");
         if (arm.processDigitArea(plan.sourceSlots, plan.targetDigits, !finalPlacement,
                                  digit1Compensation, sideM6Extension,
-                                 finalPlacement && batch == 1, -1.0f, -1.0f, plan.colors))
+                                 finalPlacement && batch == 1, -1.0f, -1.0f, plan.colors, true))
         {
             stateTime = millis();
             moveState = POINT_WAIT;
@@ -1683,18 +1638,14 @@ void RobotApp_Loop()
                 {
                     const auto leavingPoint = ROUTE[routeIndex].point;
                     resetArmToWorkZero(leavingPoint);
-                    if (leavingPoint == POINT_RAW)
-                    {
-                        // 原料区由机械臂复位服务接续ID5复位。
-                        rawDepartureM7Pending = ENABLE_VISION_PICKUP && armHardwareReady;
-                    }
-                    else
+                    // 原料区由机械臂复位服务接续ID5复位。
+                    if (leavingPoint != POINT_RAW)
                     {
                         if (ENABLE_ARM_INITIALIZATION && armHardwareReady)
                         {
                             storageController.moveToInitialAvoidance();
                         }
-                        prepareM7ForNextWorkArea();
+                        prepareArmForNextRawArea();
                     }
                 }
 

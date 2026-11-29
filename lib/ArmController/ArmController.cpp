@@ -14,12 +14,10 @@ void ArmController::beginRawAreaTravel() { FinalTask_BeginRawAreaTravel(); }
 bool ArmController::rawPickupTravelReady() const { return FinalTask_RawPickupTravelReady(); }
 void ArmController::beginRawArrivalColorMemory(const uint8_t colors[3]) { FinalTask_BeginRawArrivalColorMemory(colors); }
 void ArmController::serviceRawArrivalColorMemory() { FinalTask_ServiceRawArrivalColorMemory(); }
-void ArmController::beginDigitAreaTravel(bool reuseCoordinates,
-                                         float scanPosition, bool useBlackScan)
+bool ArmController::prepareDigitAreaOnArrival(bool useVision)
 {
-    FinalTask_BeginDigitAreaTravel(reuseCoordinates, scanPosition, useBlackScan);
+    return FinalTask_PrepareDigitAreaOnArrival(useVision);
 }
-bool ArmController::prepareDigitAreaOnArrival() { return FinalTask_PrepareDigitAreaOnArrival(); }
 
 bool ArmController::pickRawBatch(const uint8_t colors[3],
                                  const uint8_t slots[3],
@@ -38,8 +36,10 @@ bool ArmController::processDigitArea(const uint8_t sourceSlots[3],
                                      bool reuseCoordinates,
                                      float placePosition,
                                      float scanPosition,
-                                     const uint8_t colors[3])
+                                     const uint8_t colors[3],
+                                     bool openLoop)
 {
     return FinalTask_ProcessDigitArea(sourceSlots, targetDigits, pickBack, digit1Compensation,
-                                      sideM6Extension, reuseCoordinates, placePosition, scanPosition, colors);
+                                      sideM6Extension, reuseCoordinates, placePosition, scanPosition,
+                                      colors, openLoop);
 }

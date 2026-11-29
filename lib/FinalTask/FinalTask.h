@@ -10,17 +10,8 @@ bool FinalTask_InitArm();
 // 将储料盘舵机复位到初始避让角（当前为-91度）。可在完整机械臂初始化前调用。
 bool FinalTask_ResetStorageTray();
 
-// 离区后排队；Service等机械臂和ID5复位完成，再执行M5预定位和M7异步下降。
-// ID5复位后保持避让角，到站才转出。
-// 第二批最终放料区固定按2号环预转M5，使用独立识别位置。
-// scanPosition单位为0.1mm下降深度，负值使用本次识别配置的位置；不阻塞等待运动完成。
-void FinalTask_BeginDigitAreaTravel(bool reuseStackingCoordinates = false,
-                                   float scanPosition = -1.0f,
-                                   bool useBlackScan = false);
-
-// 到达粗加工区/暂存区时承接途中识别姿态，并在保持M7高度时转出ID5。
-// 没有途中准备时保留原初始化；识别前仅等待ID5剩余停稳时间。
-bool FinalTask_PrepareDigitAreaOnArrival();
+// 到达作业区时重新绑定机械臂控制对象，视觉作业同时将ID5转到识别避让位。
+bool FinalTask_PrepareDigitAreaOnArrival(bool useVision = true);
 
 // 首次扫码完成后去原料区、第一批最终放料后返回原料区时排队。
 // Service等待M5/M6/M7复位后绑定原料区控制对象，M7保持最高位、ID5保持出口复位角。
@@ -69,7 +60,7 @@ void FinalTask_ClearPickBackCoordinates();
 // colors、sourceSlots、targetDigits逐项对应，均按二维码处理顺序排列。
 // pickBack=true时夹回原储料盘。叠放时基于2号环物料圆心校准第一层的三个坐标。
 // sideM6Extension为侧边数字搜索伸长量，placePosition和scanPosition为各自的M7下降深度。
-// 三者均为0.1mm，负值使用默认参数。
+// 三者均为0.1mm，负值使用默认参数。openLoop=true时用现有预伸长标定直接放料。
 bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
                                 const uint8_t targetDigits[3],
                                 bool pickBack,
@@ -78,6 +69,7 @@ bool FinalTask_ProcessDigitArea(const uint8_t sourceSlots[3],
                                 bool reuseStackingCoordinates = false,
                                 float placePosition = -1.0f,
                                 float scanPosition = -1.0f,
-                                const uint8_t colors[3] = nullptr);
+                                const uint8_t colors[3] = nullptr,
+                                bool openLoop = false);
 
 #endif

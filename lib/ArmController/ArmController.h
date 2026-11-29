@@ -28,13 +28,7 @@ public:
     bool rawPickupTravelReady() const;
     void beginRawArrivalColorMemory(const uint8_t colors[3]);
     void serviceRawArrivalColorMemory();
-    // 离开工作区后，复位结束即在行驶中准备下一次识别姿态。
-    // scanPositionTenthMm为M7下降深度，负值使用本次识别配置的位置。
-    // 第二轮最终放料区固定预转向2号环物料。
-    void beginDigitAreaTravel(bool reuseStackingCoordinates = false,
-                              float scanPositionTenthMm = -1.0f,
-                              bool useBlackScan = false);
-    bool prepareDigitAreaOnArrival();
+    bool prepareDigitAreaOnArrival(bool useVision = true);
 
     bool pickRawBatch(const uint8_t colors[3], const uint8_t slots[3],
                       bool secondRoundArrival = false);
@@ -48,7 +42,8 @@ public:
                           bool reuseStackingCoordinates = false,
                           float placePositionTenthMm = -1.0f,
                           float scanPositionTenthMm = -1.0f,
-                          const uint8_t colors[3] = nullptr);
+                          const uint8_t colors[3] = nullptr,
+                          bool openLoop = false);
 };
 
 #endif
